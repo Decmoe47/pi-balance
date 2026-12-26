@@ -11,6 +11,8 @@ export type FetchContext = {
   baseUrl: string;
   headers: Record<string, string>;
   config: BalanceConfig;
+  newApi?: import("./providers/newapi.js").Settings;
+  registry?: import("@earendil-works/pi-coding-agent").ExtensionContext["modelRegistry"];
 };
 
 // ── Provider keys ───────────────────────────────────────────
@@ -21,6 +23,7 @@ export const PROVIDER_KEYS = [
   "codex",
   "moonshot",
   "openrouter",
+  "newapi",
 ] as const;
 
 export type ProviderKey = (typeof PROVIDER_KEYS)[number];

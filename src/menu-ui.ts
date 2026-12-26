@@ -8,7 +8,7 @@ export interface LiveMenuOption extends SelectItem {
 
 export interface LiveMenuController {
   getOptions(): LiveMenuOption[];
-  onSelect(value: string): void;
+  onSelect(value: string): void | "close";
   dispose?(): void;
 }
 
@@ -28,7 +28,7 @@ export async function openLiveMenu(
         const choice = await ctx.ui.select(title, labels);
         const option = options[labels.indexOf(choice ?? "")];
         if (!option || option.value === "back") return;
-        controller.onSelect(option.value);
+        if (controller.onSelect(option.value) === "close") return;
       }
     } finally {
       controller.dispose?.();
@@ -76,7 +76,7 @@ export async function openLiveMenu(
       };
       list.onSelect = (item) => {
         if (item.value === "back") close();
-        else controller.onSelect(item.value);
+        else if (controller.onSelect(item.value) === "close") close();
       };
       list.onCancel = close;
     }

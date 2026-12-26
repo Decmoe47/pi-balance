@@ -23,6 +23,7 @@
   ],
   "files": [
     "dist",
+    "src",
     "LICENSE",
     "README.md",
     "README.zh-CN.md"
@@ -45,7 +46,7 @@
   },
   "pi": {
     "extensions": [
-      "./dist/index.js"
+      "./src/index.ts"
     ],
     "image": "https://img.dog/file/1779542581467_mzRI9XShNB2pFCVDlx1f8.webp"
   },

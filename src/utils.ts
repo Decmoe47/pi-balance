@@ -121,7 +121,7 @@ export async function getJson(
 
   try {
     const response = await fetch(url, {
-      method: "GET",
+      method: "GET", redirect: "error",
       headers,
       signal: controller.signal,
     });
@@ -150,7 +150,7 @@ export async function getJsonWithTimeout(
   parentSignal?.addEventListener("abort", abort, { once: true });
 
   try {
-    const response = await fetch(url, { method: "GET", headers, signal: controller.signal });
+    const response = await fetch(url, { method: "GET", redirect: "error", headers, signal: controller.signal });
     if (!response.ok) return undefined;
     return await response.json();
   } catch {

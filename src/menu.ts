@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { BalanceConfig, ProviderSupport } from "./types.js";
-import { CODEX_PROVIDER_ID } from "./types.js";
+import { configureNewApi } from "./providers/newapi.js";
 import {
   isProviderEnabled, setProviderEnabled,
   isSub2ApiProviderEnabled, setSub2ApiProviderEnabled,
@@ -14,7 +14,7 @@ import { t } from "./i18n/index.js";
 function providerMatchesModel(provider: BalanceProvider, ctx: ExtensionContext): boolean {
   const model = ctx.model;
   if (!model) return false;
-  if (provider.key === "codex") return model.provider === CODEX_PROVIDER_ID;
+  if (provider.key === "newapi") return false;
   if (model.provider === provider.key) return true;
   if (provider.key === "sub2api") return false;
   return provider.shouldTry(model, model.baseUrl ?? "");
@@ -27,6 +27,8 @@ export async function openBalanceMenu(
   initialConfig: BalanceConfig,
   onConfigChange: (cfg: BalanceConfig) => Promise<void>,
 ): Promise<void> {
+  let settings = false;
+  let latest = initialConfig;
   await openLiveMenu(ctx, "pi-balance", (update) => {
     const providers = registry.getAll();
     const expanded = new Set<string>();
@@ -48,7 +50,7 @@ export async function openBalanceMenu(
       }).catch(reportError);
     };
     const apply = (next: BalanceConfig) => {
-      config = next;
+      latest = config = next;
       // Persistence happens immediately; balance requests must not block input.
       try { void onConfigChange(config).catch(reportError); }
       catch (error) { reportError(error); }
@@ -85,12 +87,17 @@ export async function openBalanceMenu(
             extraActions.set(value, action);
             options.push({ value, label: action.getLabel(config), tone });
           }
+          if (provider.key === "newapi") options.push({ value: "settings", label: "  " + t("newapi_settings") });
           if (provider.key === "sub2api") options.push(...discovery.getOptions(config));
         }
         options.push({ value: "back", label: t("menu_back") });
         return options;
       },
       onSelect(value) {
+        if (value === "settings") {
+          settings = true;
+          return "close";
+        }
         if (value === "refresh") {
           loadSupports();
           if (expanded.has("sub2api")) discovery.start(true);
@@ -123,6 +130,7 @@ export async function openBalanceMenu(
       },
     };
   });
+  if (settings && await configureNewApi(ctx)) await onConfigChange(latest);
 }
 
 // Support checks share a registry snapshot and run once on open / explicit refresh.

@@ -16,7 +16,7 @@ function matchesApizn(model: Model<Api>, baseUrl: string): boolean {
   }
 }
 
-function getRoot(baseUrl: string): string {
+export function getRoot(baseUrl: string): string {
   // Keep reverse-proxy path prefixes and use the configured API host, not the
   // public frontend address (which need not be the same host).
   return baseUrl.replace(/\/+$/, "")
@@ -31,7 +31,7 @@ function number(value: unknown): number | undefined {
   return Number.isFinite(result) ? result : undefined;
 }
 
-function payload(value: unknown): Record<string, unknown> | undefined {
+export function payload(value: unknown): Record<string, unknown> | undefined {
   const record = getRecord(value);
   if (!record || record.success === false || record.code === false || record.error) return undefined;
   return getRecord(record.data);
@@ -39,7 +39,7 @@ function payload(value: unknown): Record<string, unknown> | undefined {
 
 type Display = { unit: string; quotaPerUnit: number; rate: number };
 
-function getDisplay(value: unknown): Display | undefined {
+export function getDisplay(value: unknown): Display | undefined {
   const status = payload(value);
   if (!status) return undefined;
   if (status.quota_display_type === "TOKENS") return { unit: "tokens ", quotaPerUnit: 1, rate: 1 };
@@ -53,11 +53,35 @@ function getDisplay(value: unknown): Display | undefined {
   return undefined;
 }
 
-function quotaBalance(quota: unknown, display: Display): BalanceResult | undefined {
+export function quotaBalance(quota: unknown, display: Display): BalanceResult | undefined {
   const amount = number(quota);
   if (amount === undefined) return undefined;
   const converted = amount / display.quotaPerUnit * display.rate;
   return Number.isFinite(converted) ? { amount: converted, unit: display.unit } : undefined;
+}
+
+export async function billingBalance(
+  root: string, headers: Record<string, string>, unit: string, unlimited: boolean, signal?: AbortSignal,
+) {
+  const [subscription, usage] = await Promise.all([
+    getJson(`${root}/v1/dashboard/billing/subscription`, headers, signal),
+    getJson(`${root}/v1/dashboard/billing/usage`, headers, signal),
+  ]);
+  if (signal?.aborted) return undefined;
+  const subscriptionRecord = getRecord(subscription);
+  const usageRecord = getRecord(usage);
+  const total = number(subscriptionRecord?.hard_limit_usd);
+  const used = number(usageRecord?.total_usage);
+  // New API represents an unlimited key with this synthetic billing limit;
+  // it is not a funded account balance and must never appear as $100 million.
+  const unlimitedSentinel = total === 100_000_000 && unlimited;
+  if (!subscriptionRecord?.error && !usageRecord?.error &&
+      subscriptionRecord?.success !== false && usageRecord?.success !== false &&
+      !unlimitedSentinel && total !== undefined && used !== undefined) {
+    // total_usage is in cents; *_usd fields follow the site's display currency.
+    const amount = total - used / 100;
+    if (Number.isFinite(amount)) return { amount, unit };
+  }
 }
 
 export const apiznProvider: BalanceProvider = {
@@ -89,29 +113,12 @@ export const apiznProvider: BalanceProvider = {
 
     // Older keys may not expose user_quota. New API's OpenAI-compatible billing
     // endpoints expose the account balance unless token-stat mode is enabled.
-    const [subscription, usage] = await Promise.all([
-      getJson(`${root}/v1/dashboard/billing/subscription`, context.headers, signal),
-      getJson(`${root}/v1/dashboard/billing/usage`, context.headers, signal),
-    ]);
+    const balance = await billingBalance(root, context.headers, display.unit, token?.unlimited_quota !== false, signal);
     if (signal?.aborted) return undefined;
-    const subscriptionRecord = getRecord(subscription);
-    const usageRecord = getRecord(usage);
-    const total = number(subscriptionRecord?.hard_limit_usd);
-    const used = number(usageRecord?.total_usage);
-    // New API represents an unlimited key with this synthetic billing limit;
-    // it is not a funded account balance and must never appear as $100 million.
-    const unlimitedSentinel = total === 100_000_000 && token?.unlimited_quota !== false;
-    if (!subscriptionRecord?.error && !usageRecord?.error &&
-        subscriptionRecord?.success !== false && usageRecord?.success !== false &&
-        !unlimitedSentinel && total !== undefined && used !== undefined) {
-      // total_usage is in cents; *_usd fields follow the site's display currency.
-      const amount = total - used / 100;
-      if (Number.isFinite(amount)) {
-        const balance = { amount, unit: display.unit };
-        return payload(status)?.display_token_stat_enabled === true
-          ? { text: `APIZN Key: ${formatBalance(balance)}` }
-          : balance;
-      }
+    if (balance) {
+      return payload(status)?.display_token_stat_enabled === true
+        ? { text: `APIZN Key: ${formatBalance(balance)}` }
+        : balance;
     }
 
     // Be explicit when only the key's quota, not the account wallet, is known.

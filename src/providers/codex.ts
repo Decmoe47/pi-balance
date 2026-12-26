@@ -99,10 +99,11 @@ function buildCodexBackendHeaders(
   if (!token) return undefined;
 
   const accountId = extractCodexAccountId(token);
-  if (!accountId) return undefined;
+  if (!accountId || Object.entries(headers).some(([key, value]) =>
+    key.toLowerCase() === "chatgpt-account-id" && value !== accountId)) return undefined;
 
   return {
-    ...headers,
+    Accept: "application/json",
     Authorization: `Bearer ${token}`,
     "chatgpt-account-id": accountId,
     originator: "pi",
@@ -110,10 +111,10 @@ function buildCodexBackendHeaders(
   };
 }
 
-function extractBearerToken(headers: Record<string, string>): string | undefined {
+function extractBearerToken(headers: Record<string, string | null>): string | undefined {
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() !== "authorization") continue;
-    const match = value.match(/^Bearer\s+(.+)$/i);
+    const match = value?.match(/^Bearer\s+(.+)$/i);
     return match?.[1]?.trim();
   }
   return undefined;
@@ -187,7 +188,8 @@ function normalizeBackendWindow(value: unknown): NormalizedRateLimitWindow | und
   return {
     usedPercent,
     windowMinutes: limitSeconds && limitSeconds > 0 ? Math.ceil(limitSeconds / 60) : undefined,
-    resetsAt: toNumber(window.reset_at),
+    resetsAt: toNumber(window.reset_at) ?? (toNumber(window.reset_after_seconds) !== undefined
+      ? Date.now() / 1000 + Number(window.reset_after_seconds) : undefined),
   };
 }
 
@@ -278,9 +280,19 @@ export function formatCodexUsageStatusline(
   const snapshot = selectCodexSnapshot(report, model);
   if (!snapshot) return `${CODEX_STATUS_PREFIX} unavailable`;
 
-  const parts = [`${CODEX_STATUS_PREFIX}${formatCodexStatuslineSuffix(snapshot)}`];
-  if (snapshot.primary) parts.push(`${formatRemainingPercent(snapshot.primary)} 5h`);
-  if (snapshot.secondary) parts.push(`${formatRemainingPercent(snapshot.secondary)} wk`);
+  const prefix = model?.provider === "openai" ? "📊 OpenAI" : CODEX_STATUS_PREFIX;
+  const parts = [`${prefix}${formatCodexStatuslineSuffix(snapshot)}`];
+  for (const [window, fallback] of [[snapshot.primary, "5h"], [snapshot.secondary, "wk"]] as const) {
+    if (!window) continue;
+    const minutes = window.windowMinutes;
+    const label = !minutes ? fallback : minutes === 10080 ? "wk" :
+      minutes % 60 === 0 ? minutes / 60 + "h" : minutes + "m";
+    const reset = window.resetsAt && new Date(window.resetsAt * 1000);
+    const time = reset && Number.isFinite(reset.getTime()) ? reset.toLocaleString(undefined, {
+      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }) : undefined;
+    parts.push(formatRemainingPercent(window) + " " + label + (time ? " " + t("quota_reset") + " " + time : ""));
+  }
   if (parts.length === 1 && snapshot.credits) parts.push(formatCredits(snapshot.credits));
   return parts.join(" ");
 }
@@ -290,7 +302,7 @@ export function selectCodexSnapshot(
   model?: Pick<Model<Api>, "id" | "name" | "provider">,
 ): NormalizedRateLimitSnapshot | undefined {
   const primary = report.snapshots.find(isPrimaryCodexSnapshot);
-  if (!model || model.provider !== CODEX_PROVIDER_ID) return primary ?? report.snapshots[0];
+  if (!model || ![CODEX_PROVIDER_ID, "openai"].includes(model.provider)) return primary ?? report.snapshots[0];
 
   const keys = normalizedModelUsageKeys(model);
   const exact = report.snapshots.find(
@@ -538,6 +550,32 @@ class CodexAppServerClient {
 // Codex: the BalanceProvider
 // ══════════════════════════════════════════════════════════════
 
+// Native ChatGPT tokens are for inference only. Verify the native app registration
+// under the companion Codex login before displaying its shared plan limits.
+async function companionHeaders(context: FetchContext, signal?: AbortSignal) {
+  const registry = context.registry;
+  const model = registry?.getAll().find(m => m.provider === CODEX_PROVIDER_ID &&
+    codexProvider.shouldTry(m, m.baseUrl) && registry.isUsingOAuth(m));
+  if (!registry || !model) return;
+  const { readStoredCredential } = await import("@earendil-works/pi-coding-agent");
+  const native = getRecord(readStoredCredential("openai"));
+  const clientId = asString(native?.clientId);
+  if (!clientId || !native?.access || native.type !== "oauth" || native.access !== extractBearerToken(context.headers)) return;
+  const auth = await registry.getApiKeyAndHeaders(model);
+  if (!auth.ok || (auth.baseUrl && !codexProvider.shouldTry(model, auth.baseUrl))) return;
+  const token = extractBearerToken(auth.headers ?? {}) ?? auth.apiKey;
+  const grant = getRecord(readStoredCredential(CODEX_PROVIDER_ID));
+  if (!token || grant?.type !== "oauth" || grant.access !== token ||
+      !grant.accountId || grant.accountId !== extractCodexAccountId(token)) return;
+  const headers = buildCodexBackendHeaders({ Authorization: "Bearer " + token });
+  if (!headers) return;
+  const apps = getRecord(await getJsonWithTimeout(CODEX_USAGE_URL + "/chatpass/apps",
+    headers, CODEX_APP_SERVER_TIMEOUT_MS, signal));
+  if (!Array.isArray(apps?.items) || apps.has_more || apps.next_cursor ||
+      apps.items.filter(app => getRecord(app)?.id === clientId).length !== 1) return;
+  return headers;
+}
+
 export const codexProvider: BalanceProvider = {
   key: "codex",
   definition: {
@@ -547,19 +585,29 @@ export const codexProvider: BalanceProvider = {
     enabledByDefault: true,
   },
 
-  shouldTry(model: Model<Api>): boolean {
-    return model.provider === CODEX_PROVIDER_ID;
+  shouldTry(model: Model<Api>, baseUrl: string): boolean {
+    if (!URL.canParse(baseUrl)) return false;
+    const origin = new URL(baseUrl).origin;
+    return (model.provider === CODEX_PROVIDER_ID && origin === "https://chatgpt.com") ||
+      (model.provider === "openai" && origin === "https://api.openai.com");
   },
 
   async fetchBalance(
     context: FetchContext,
     signal?: AbortSignal,
   ): Promise<BalanceResult | undefined> {
-    if (context.model.provider !== CODEX_PROVIDER_ID) return undefined;
+    if (!this.shouldTry(context.model, context.baseUrl)) return;
+    if (context.model.provider === "openai") {
+      const headers = await companionHeaders(context, signal);
+      if (!headers) return { text: t("codex_login") };
+      const usage = await queryCodexUsageViaPiAuth(headers, signal);
+      if (usage) return { text: formatCodexUsageStatusline(usage, context.model) };
+      return;
+    }
 
     const report =
       (await queryCodexUsageViaPiAuth(context.headers, signal)) ??
-      (context.config.codexAppServerFallback
+      (!signal?.aborted && context.config.codexAppServerFallback
         ? await queryCodexUsageViaAppServer(signal)
         : undefined);
 
@@ -572,8 +620,9 @@ export const codexProvider: BalanceProvider = {
       ctx.modelRegistry.getAvailable().map((model) => model.provider),
     );
 
-    const hasCodexModel = models.some((model) => model.provider === CODEX_PROVIDER_ID);
-    const configured = availableProviders.has(CODEX_PROVIDER_ID);
+    const hasCodexModel = models.some((model) => this.shouldTry(model, model.baseUrl));
+    const configured = models.some((model) => this.shouldTry(model, model.baseUrl) &&
+      availableProviders.has(model.provider) && ctx.modelRegistry.isUsingOAuth?.(model));
 
     return {
       provider: this.definition,

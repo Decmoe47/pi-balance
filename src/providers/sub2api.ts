@@ -38,7 +38,8 @@ export function extractRemaining(value: unknown): number | undefined {
   return (
     toNumber(record.remaining) ??
     toNumber(getRecord(record.data)?.remaining) ??
-    toNumber(getRecord(record.usage)?.remaining)
+    toNumber(getRecord(record.usage)?.remaining) ??
+    toNumber(getRecord(record.quota)?.remaining)
   );
 }
 
@@ -89,10 +90,11 @@ async function probeSub2ApiProviders(ctx: ExtensionContext, signal?: AbortSignal
       const [providerName, providerConfig] = entries.shift()!;
       const baseUrl = normalizeBaseUrl(asString(getRecord(providerConfig)?.baseUrl));
       const model = allModels.find((item) => item.provider === providerName);
-      if (!baseUrl || !model) continue;
+      if (!baseUrl || !model || baseUrl !== normalizeBaseUrl(model.baseUrl) ||
+          ctx.modelRegistry.isUsingOAuth?.(model)) continue;
       try {
         const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-        if (!auth.ok || signal?.aborted) continue;
+        if (!auth.ok || signal?.aborted || (auth.baseUrl && normalizeBaseUrl(auth.baseUrl) !== baseUrl)) continue;
         const headers: Record<string, string> = {
           Accept: "application/json", ...(model.headers ?? {}), ...(auth.headers ?? {}),
         };

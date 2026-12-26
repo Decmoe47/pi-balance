@@ -27,6 +27,8 @@ import "./providers/moonshot.js";
 import "./providers/openrouter.js";
 import "./providers/sub2api.js";
 import "./providers/codex.js";
+import { configureNewApi, newApiProvider, querySettings } from "./providers/newapi.js";
+registry.register(newApiProvider);
 
 // ══════════════════════════════════════════════════════════════
 // Re-exports for tests
@@ -53,6 +55,8 @@ export default function (pi: ExtensionAPI) {
   let previousBalance: { amount: number; unit: string } | undefined;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let refreshQueued = false;
+  // Skip repeated Sub2API misses for models already identified as NewAPI.
+  const knownNewApi = new WeakSet<Model<Api>>();
 
   const stopPolling = () => {
     clearInterval(refreshTimer);
@@ -84,7 +88,7 @@ export default function (pi: ExtensionAPI) {
       activeRequest = controller;
 
       try {
-        const result = await fetchProviderBalance(ctx, model, config, controller.signal);
+        const result = await fetchProviderBalance(ctx, model, config, knownNewApi, controller.signal);
         if (version !== requestVersion || controller.signal.aborted) return;
 
         if (result) {
@@ -167,7 +171,7 @@ export default function (pi: ExtensionAPI) {
   // ── Command registration ─────────────────────────────────
 
   pi.registerCommand("balance", {
-    description: "pi-balance: status / enable|disable|toggle <provider> / sub2api / refresh / lang <zh-CN|en>",
+    description: "pi-balance: status / enable|disable|toggle <provider> / newapi / sub2api / refresh / lang <zh-CN|en>",
     getArgumentCompletions: (prefix: string) => {
       const trimmed = prefix.trim();
       // Provider names for enable/disable/toggle
@@ -200,7 +204,7 @@ export default function (pi: ExtensionAPI) {
           .map((l) => ({ value: `lang ${l}`, label: `lang ${l}` }));
       }
 
-      const commands = ["status", "refresh", "enable ", "disable ", "toggle ", "sub2api", "sub2api rescan", "lang "];
+      const commands = ["status", "refresh", "enable ", "disable ", "toggle ", "newapi", "sub2api", "sub2api rescan", "lang "];
       return commands
         .filter((c) => c.startsWith(trimmed))
         .map((c) => ({ value: c, label: c }));
@@ -229,6 +233,11 @@ export default function (pi: ExtensionAPI) {
       // status — show support report
       if (action === "status") {
         ctx.ui.notify(await buildSupportReport(ctx, config), "info");
+        return;
+      }
+
+      if (action === "newapi" && ctx.hasUI) {
+        if (await configureNewApi(ctx)) await refreshBalance();
         return;
       }
 
@@ -392,35 +401,57 @@ async function fetchProviderBalance(
   ctx: ExtensionContext,
   model: Model<Api>,
   config: BalanceConfig,
+  knownNewApi: WeakSet<Model<Api>>,
   signal?: AbortSignal,
 ): Promise<BalanceResult | undefined> {
   const baseUrl = normalizeBaseUrl(model.baseUrl);
   if (!baseUrl) return undefined;
 
+  const oauth = ctx.modelRegistry.isUsingOAuth?.(model);
+  const official = registry.get("codex")!.shouldTry(model, baseUrl);
+  const newApi = !oauth && !official && isProviderEnabled(config, "newapi")
+    ? querySettings(model.provider, baseUrl) : {};
+  const custom = Object.keys(newApi).length > 0;
+  if (oauth && !official && !registry.get("moonshot")?.shouldTry(model, baseUrl)) return;
   const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-  if (!auth.ok) return undefined;
+  if (!auth.ok && !custom) return;
+  if (auth.ok && auth.baseUrl && new URL(auth.baseUrl).origin !== new URL(baseUrl).origin) return;
+  const resolved = auth.ok ? auth : { headers: undefined, apiKey: undefined };
 
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(model.headers ?? {}),
-    ...(auth.headers ?? {}),
+    ...(resolved.headers ?? {}),
   };
-  if (auth.apiKey && !hasHeader(headers, "authorization")) {
-    headers.Authorization = `Bearer ${auth.apiKey}`;
+  if (resolved.apiKey && !hasHeader(headers, "authorization")) {
+    headers.Authorization = `Bearer ${resolved.apiKey}`;
   }
 
-  const context: FetchContext = { model, baseUrl, headers, config };
+  const context: FetchContext = { model, baseUrl, headers, config, newApi, registry: ctx.modelRegistry };
+  if (official) {
+    if (!isProviderEnabled(config, "codex")) return;
+    if (!oauth) {
+      if (model.provider !== "openai-codex" || !config.codexAppServerFallback) return;
+      context.headers = {};
+    }
+    return registry.get("codex")!.fetchBalance(context, signal);
+  }
+  if (custom) return newApiProvider.fetchBalance(context, signal);
 
   // Try dedicated balance APIs before probing generic compatibility endpoints.
-  const providers = [...registry.getAll()].sort(
-    (a, b) => Number(a.key === "sub2api") - Number(b.key === "sub2api"),
-  );
+  const order = knownNewApi.has(model) ? ["newapi", "sub2api"] : ["sub2api", "newapi"];
+  const generic = (key: string) => order.indexOf(key) + 1;
+  const providers = [...registry.getAll()].sort((a, b) => generic(a.key) - generic(b.key));
 
   for (const provider of providers) {
-    if (signal?.aborted) return undefined;
+    if (signal?.aborted || (oauth && generic(provider.key))) return undefined;
     if (!isProviderEnabled(config, provider.key)) continue;
     if (!provider.shouldTry(model, baseUrl)) continue;
     const result = await provider.fetchBalance(context, signal);
+    if (provider.key === "newapi" && !signal?.aborted) {
+      if (result) knownNewApi.add(model);
+      else knownNewApi.delete(model);
+    }
     if (result) return result;
   }
 

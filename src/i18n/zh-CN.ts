@@ -2,6 +2,16 @@
  * 简体中文翻译字典
  */
 const zhCN: Record<string, string> = {
+  newapi_settings: "查询设置",
+  newapi_account: "账户",
+  newapi_token: "令牌",
+  newapi_unlimited: "不限额",
+  newapi_access: "系统访问令牌",
+  newapi_user: "用户 ID",
+  newapi_clear: "清除查询配置",
+  newapi_invalid: "输入无效",
+  quota_reset: "重置",
+  codex_login: "请用同一账号和工作区登录 openai-codex",
   // ── 通知 ──
   balance_refreshed: "余额状态已刷新",
   sub2api_cache_cleared: "Sub2Api provider 探测缓存已清空，将重新扫描",

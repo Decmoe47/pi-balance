@@ -40,7 +40,7 @@ pi-balance is an **extension** for the [pi coding agent](https://github.com/eare
 
 ## 📦 Installation
 
-### Option 1: Install from npm (Recommended)
+### Upstream npm release
 
 ```bash
 pi install npm:pi-balance
@@ -49,13 +49,13 @@ pi install npm:pi-balance
 ### Option 2: Install from GitHub
 
 ```bash
-pi install git:github.com/DragonYH/pi-balance
+pi install git:github.com/Decmoe47/pi-balance
 ```
 
 ### Option 3: Local Development
 
 ```bash
-git clone https://github.com/DragonYH/pi-balance.git
+git clone https://github.com/Decmoe47/pi-balance.git
 cd pi-balance
 npm install
 npm run build
@@ -74,6 +74,7 @@ Restart pi. You should see the balance indicator appear in the status bar once y
 | **DeepSeek** | `/user/balance` | Balance in the selected currency (CNY or USD) |
 | **Moonshot** | `/v1/users/me/balance` | ¥ (CNY) available balance |
 | **Kimi Code** | `/v1/usages`, `/usages` | 5-hour and weekly quota remaining, reset countdowns, and enabled booster balance |
+| **NewAPI** | `/api/usage/token/`, `/api/user/self` | Account and token balances |
 | **Sub2Api** | `/usage` | $ (USD) remaining balance |
 | **Compatible APIs** | `/usage`, `/v1/usage` | $ (USD) remaining balance |
 | **OpenAI Codex** | ChatGPT Codex usage API / `codex app-server` | 5-hour and weekly usage remaining |
@@ -135,7 +136,9 @@ You can also use command arguments directly:
 - **Kimi Code quota** shows the remaining percentage for each available window, for example `Kimi: 5h·56%↺2h30m 7d·80%↺6d`. An enabled booster wallet is shown in CNY with two decimal places. Both `kimi` / `kimi-*` providers and `kimi.com` endpoints are detected; Kimi shares the `moonshot` display toggle. If usage endpoints are unavailable, the standard Moonshot balance endpoint is tried.
 - **Provider display toggles** are saved by the `/balance` menu and apply on the next refresh.
 - **Custom Sub2Api providers** are discovered from your pi model configuration (`~/.pi/agent/models.json`) and can be enabled/disabled individually from the main menu or `/balance sub2api`. Use `/balance sub2api rescan` after changing model configuration.
-- **OpenAI Codex usage** is shown only while the active model provider is `openai-codex`. The extension first reuses pi's Codex subscription auth headers and can fall back to `codex app-server --listen stdio://` when available; the CLI fallback can be toggled in the `/balance` menu.
+- **NewAPI** uses the active model key automatically. Account balance and token allowance are separate. Unrecognized units are shown as raw points. Open `/balance → NewAPI → Query settings` or `/balance newapi`. Set the Base URL before the query API key. Add a system access token and user ID for account queries. Changing destinations clears credentials. Model keys never cross origins.
+- Overrides are stored in plaintext under `pi-balance/` in the Pi agent directory, scoped to provider and model endpoint, outside session history. Input may be visible on screen.
+- **OpenAI OAuth** shows remaining percentages and local reset times. Native `openai` requires `/login openai-codex` in the same account and workspace. The extension matches the app registration before showing shared plan usage. The Codex CLI fallback toggle applies to `openai-codex`.
 - In Pi's TUI, the menu stays open and preserves the cursor when expanding providers or changing toggles. Balance requests and Sub2Api discovery run in the background; Esc closes the menu immediately and cancels its scan. Support checks run on open or **Refresh**, not on every toggle. RPC clients retain the standard selection dialogs.
 - Dedicated provider balance APIs are tried first; generic Sub2Api `/usage` endpoints are used as a fallback.
 - Network requests time out quickly and failures are hidden from the status bar instead of interrupting your session.
