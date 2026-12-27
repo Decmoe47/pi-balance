@@ -89,5 +89,5 @@ export function formatSessionCost(
   const manual = billingFor(config, provider).usdRates;
   const rate = relayRate ?? (key === "USD" ? 1 : manual && Object.hasOwn(manual, key) ? manual[key] : undefined);
   const converted = usd === undefined ? undefined : priceNumber(usd * (rate ?? (usd === 0 ? 1 : NaN)));
-  return `${t("session_cost")} ≈ ${converted === undefined ? t("session_cost_unknown") : formatBalance({ amount: converted, unit })}`;
+  return `${t("session_cost")}: ${converted === undefined ? t("session_cost_unknown") : formatBalance({ amount: converted, unit })}`;
 }

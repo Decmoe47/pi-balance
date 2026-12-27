@@ -202,7 +202,7 @@ export default function (pi: ExtensionAPI) {
   // Menu changes persist synchronously, but never wait for remote balance APIs.
   const applyMenuConfig = async (nextConfig: BalanceConfig) => {
     config = nextConfig;
-    persistConfig(pi, config);
+    await persistConfig(pi, config);
     void refreshBalance().catch((error: unknown) => {
       currentCtx?.ui.notify(String(error), "error");
     });
@@ -253,7 +253,7 @@ export default function (pi: ExtensionAPI) {
       const action = args.trim().toLowerCase();
 
       currentCtx = ctx;
-      config = loadConfig(ctx);
+      config = await loadConfig(ctx);
 
       // refresh
       if (action === "refresh") {
@@ -311,7 +311,7 @@ export default function (pi: ExtensionAPI) {
           return;
         }
         config = setProviderEnabled(config, provider.key, true);
-        persistConfig(pi, config);
+        await persistConfig(pi, config);
         await refreshBalance();
         ctx.ui.notify(t("provider_enabled", { label: provider.definition.label }), "info");
         return;
@@ -326,7 +326,7 @@ export default function (pi: ExtensionAPI) {
           return;
         }
         config = setProviderEnabled(config, provider.key, false);
-        persistConfig(pi, config);
+        await persistConfig(pi, config);
         await refreshBalance();
         ctx.ui.notify(t("provider_disabled", { label: provider.definition.label }), "info");
         return;
@@ -345,7 +345,7 @@ export default function (pi: ExtensionAPI) {
           provider.key,
           !isProviderEnabled(config, provider.key),
         );
-        persistConfig(pi, config);
+        await persistConfig(pi, config);
         ctx.ui.notify(
           t("provider_toggled", {
             label: provider.definition.label,
@@ -384,7 +384,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     stopPolling();
     currentCtx = ctx;
-    config = loadConfig(ctx);
+    config = await loadConfig(ctx);
     subscription.restore(ctx);
     previousBalance = undefined;
     renderStatus = undefined;
@@ -394,7 +394,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("model_select", async (_event, ctx) => {
     currentCtx = ctx;
-    config = loadConfig(ctx);
+    config = await loadConfig(ctx);
     previousBalance = undefined;
     renderStatus = undefined;
     ctx.ui.setStatus(STATUS_KEY, undefined);

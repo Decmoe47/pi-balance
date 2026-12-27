@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { apiznProvider } from "../src/providers/apizn.ts";
 import { registry } from "../src/providers/registry.ts";
 import { isProviderEnabled, loadConfig, setProviderEnabled } from "../src/config.ts";
 import { CONFIG_ENTRY_TYPE, DEFAULT_CONFIG, type FetchContext } from "../src/types.ts";
+
+process.env.PI_CODING_AGENT_DIR = join(tmpdir(), `pi-balance-apizn-test-${process.pid}-${Date.now()}-${Math.random()}`);
 
 const STATUS = "/api/status";
 const TOKEN = "/api/usage/token/";
@@ -62,14 +66,15 @@ for (const [provider, baseUrl, expected] of [
   });
 }
 
-test("APIZN is registered for the menu and its display toggle survives config reload", () => {
+test("APIZN is registered for the menu and its display toggle survives config reload", async () => {
   assert.equal(registry.findByFuzzyName("apizn"), apiznProvider);
   const disabled = setProviderEnabled(DEFAULT_CONFIG, "apizn", false);
   const ctx = { sessionManager: { getEntries: () => [{
     type: "custom", customType: CONFIG_ENTRY_TYPE, data: disabled,
   }] } } as unknown as ExtensionContext;
-  assert.equal(isProviderEnabled(loadConfig(ctx), "apizn"), false);
-  assert.equal(isProviderEnabled(setProviderEnabled(loadConfig(ctx), "apizn", true), "apizn"), true);
+  const config = await loadConfig(ctx);
+  assert.equal(isProviderEnabled(config, "apizn"), false);
+  assert.equal(isProviderEnabled(setProviderEnabled(config, "apizn", true), "apizn"), true);
 });
 
 test("APIZN prefers account quota and uses public status to convert raw units", async (t) => {

@@ -10,6 +10,8 @@ import { setLanguage } from "../src/i18n/index.ts";
 import { configureNewApi, querySettings } from "../src/providers/newapi.ts";
 import { CONFIG_ENTRY_TYPE } from "../src/types.ts";
 
+process.env.PI_CODING_AGENT_DIR = join(tmpdir(), `pi-balance-quota-test-${process.pid}-${Date.now()}-${Math.random()}`);
+
 setLanguage("zh-CN");
 const base = "https://relay.example/v1";
 const codex = { provider: "openai-codex", baseUrl: "https://chatgpt.com/backend-api", id: "gpt" };

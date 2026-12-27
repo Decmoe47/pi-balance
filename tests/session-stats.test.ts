@@ -10,8 +10,11 @@ import extension from "../src/index.ts";
 import { MODELS_DEV_URL, PriceCatalog, findOriginalRates } from "../src/pricing.ts";
 import { estimateMessage, formatSessionCost } from "../src/session-cost.ts";
 import { CONFIG_ENTRY_TYPE, DEFAULT_CONFIG, type BalanceConfig } from "../src/types.ts";
+import { loadConfig, persistConfig } from "../src/config.ts";
 import { SUBSCRIPTION_ENTRY } from "../src/subscription.ts";
 import { setLanguage } from "../src/i18n/index.ts";
+
+process.env.PI_CODING_AGENT_DIR = join(tmpdir(), `pi-balance-agent-test-${process.pid}-${Date.now()}-${Math.random()}`);
 
 const catalogData = {
   openai: { models: { "model-a": { cost: { input: 1, output: 2, cache_read: 0.1, cache_write: 1.25 } } } },
@@ -37,10 +40,10 @@ test("original price takes precedence, buckets are disjoint, and provider multip
   const config = { ...DEFAULT_CONFIG, billing: { relay: { multiplier: 2, usdRates: { CNY: 5 } } } };
   const cost = estimateMessage(message, config, catalog, relay);
   assert.equal(cost, 0.54);
-  assert.equal(formatSessionCost(cost, config, "relay", "¥"), "Session ≈ ¥2.70");
-  assert.equal(formatSessionCost(cost, config, "relay", "¥", 7), "Session ≈ ¥3.78");
-  assert.equal(formatSessionCost(cost, config, "relay", "¥", undefined), "Session ≈ ¥2.70");
-  assert.equal(formatSessionCost(cost, DEFAULT_CONFIG, "relay", "¥"), "Session ≈ unknown");
+  assert.equal(formatSessionCost(cost, config, "relay", "¥"), "Session: ¥2.70");
+  assert.equal(formatSessionCost(cost, config, "relay", "¥", 7), "Session: ¥3.78");
+  assert.equal(formatSessionCost(cost, config, "relay", "¥", undefined), "Session: ¥2.70");
+  assert.equal(formatSessionCost(cost, DEFAULT_CONFIG, "relay", "¥"), "Session: unknown");
 });
 
 test("price override, Pi fallback and unknown prices are distinct, including free overrides", () => {
@@ -64,6 +67,25 @@ async function testDir(t: TestContext) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test("display config persists in the agent directory and loads in a fresh session", async (t) => {
+  const file = join(await testDir(t), "pi-balance", "config.json");
+  let saved: unknown;
+  const pi = { appendEntry: (_type: string, data: unknown) => { saved = data; } } as unknown as ExtensionAPI;
+  const config: BalanceConfig = {
+    ...DEFAULT_CONFIG, separator: "◆", showSessionCost: true, showSubscriptionUsage: true,
+    billing: { relay: { multiplier: 1.75, usdRates: { CNY: 7.2 } } },
+  };
+  await persistConfig(pi, config, file);
+  assert.deepEqual(saved, config);
+  const freshSession = { sessionManager: { getEntries: () => [] } } as unknown as ExtensionContext;
+  const loaded = await loadConfig(freshSession, file);
+  assert.equal(loaded.separator, config.separator);
+  assert.equal(loaded.showSessionCost, true);
+  assert.equal(loaded.showSubscriptionUsage, true);
+  assert.equal(loaded.billing.relay.multiplier, 1.75);
+  assert.deepEqual(loaded.billing.relay.usdRates, { CNY: 7.2 });
+});
 
 test("Models.dev catalog caches across instances, refreshes daily, and retains stale data on outage", async (t) => {
   const file = join(await testDir(t), "models.json");
@@ -146,12 +168,6 @@ async function waitFor(check: () => boolean) {
 }
 
 test("session status combines a relay and historical models, survives reload, and marks unknown costs", async (t) => {
-  const originalDir = process.env.PI_CODING_AGENT_DIR;
-  process.env.PI_CODING_AGENT_DIR = await testDir(t);
-  t.after(() => {
-    if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = originalDir;
-  });
   setLanguage("en");
   t.mock.method(globalThis, "fetch", async (raw: string) => {
     const url = new URL(raw);
@@ -171,7 +187,7 @@ test("session status combines a relay and historical models, survives reload, an
   h.add(assistant("relay", "openai/model-a", { input: 100_000 }));
   h.add(assistant("other", "anthropic/model-b", { output: 10_000 }));
   await h.emit("session_start");
-  const status = "bearlab: ¥14.00 | Token ¥7.00 | Session ≈ ¥1.75";
+  const status = "bearlab: ¥14.00 | Token ¥7.00 | Session: ¥1.75";
   await waitFor(() => h.status() === status);
   await h.emit("session_shutdown");
   h.restart();
@@ -179,7 +195,7 @@ test("session status combines a relay and historical models, survives reload, an
   await waitFor(() => h.status() === status);
   h.add(assistant("other", "not-in-catalog", { input: 10 }));
   await h.emit("turn_end");
-  assert.match(h.status()!, / \| Session ≈ unknown$/);
+  assert.match(h.status()!, / \| Session: unknown$/);
   await h.emit("session_shutdown");
 });
 

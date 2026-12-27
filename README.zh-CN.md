@@ -131,9 +131,9 @@ DeepSeek: ¥49.87
 
 ### 配置说明
 
-打开 **`/balance → 显示设置`** 可选择 `·`、`/`、`|` 或自定义额度分隔符，也可开启以下两项统计。两项统计默认关闭，设置随 Pi 会话保存。
+打开 **`/balance → 显示设置`** 可选择 `·`、`/`、`|` 或自定义额度分隔符，也可开启以下两项统计。两项统计默认关闭；所有设置保存在 `~/.pi/agent/pi-balance/config.json`，并在不同会话间共享。
 
-- **会话估算费用**（例如 `会话 ≈ ¥0.28`）读取 Pi 保存的实际 Token 用量，分别计算普通输入、输出、缓存读取和缓存写入，并汇总会话中使用过的模型和 Provider。可在 **按 Provider 设置计费** 中分别设置计费倍率（默认 `1.0`）、模型价格（美元/百万 Token）及手动汇率（每美元对应的余额单位）。价格优先使用手动覆盖，其次是 [Models.dev](https://models.dev) 原厂价格，最后是 Pi 模型价格。Models.dev 目录保存在本地，超过 24 小时后按需更新。换算优先使用当前 Provider 公布的比例；缺少有效价格或汇率时显示「未知」。价格或设置变动时，会按已保存的用量重新估算。
+- **会话估算费用**（例如 `会话: ¥0.28`）读取 Pi 保存的实际 Token 用量，分别计算普通输入、输出、缓存读取和缓存写入，并汇总会话中使用过的模型和 Provider。可在 **按 Provider 设置计费** 中分别设置计费倍率（默认 `1.0`）、模型价格（美元/百万 Token）及手动汇率（每美元对应的余额单位）。价格优先使用手动覆盖，其次是 [Models.dev](https://models.dev) 原厂价格，最后是 Pi 模型价格。Models.dev 目录保存在本地，超过 24 小时后按需更新。换算优先使用当前 Provider 公布的比例；缺少有效价格或汇率时显示「未知」。价格或设置变动时，会按已保存的用量重新估算。
 - **订阅额度消耗**显示 Codex 或 Kimi Code 各时间窗口内的额度下降百分比，例如 `5h 54% (-3%)`。恢复会话或 `/reload` 后沿用基准；窗口重置或切换 Provider、账号时重新记录基准。Subscription usage is based on account-wide quota changes and may be inaccurate when other sessions or clients are active.
 
 - **APIZN（API 智纽）** 会根据 `apizn` / `apizn-*` / `zn` provider ID 或 `apizn.com` 域名自动识别，复用当前模型的 API 地址、路径前缀和认证 headers，无需另行登录。优先读取 Key 允许查询的账户额度，再尝试兼容的 billing 接口（其统计范围由站点的账户/Key 统计设置决定）；若只能获得 Key 额度，会明确显示 `APIZN Key: $…` 或 `APIZN Key: ∞`（表示 Key 不限额，不代表账户余额无限）。单位及汇率读取站点公开的 `/api/status`，不会把原始 quota 数值当作美元。可通过 `/balance enable apizn`、`/balance disable apizn` 开关显示。

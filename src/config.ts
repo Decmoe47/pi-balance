@@ -1,4 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type {
   BalanceConfig,
   ProviderKey,
@@ -19,7 +22,17 @@ const PROVIDER_KEY_SET = new Set<string>(PROVIDER_KEYS);
 // Config load / persist
 // ══════════════════════════════════════════════════════════════
 
-export function loadConfig(ctx: ExtensionContext): BalanceConfig {
+export function configFilePath(agentDir = getAgentDir()): string {
+  return join(agentDir, "pi-balance", "config.json");
+}
+
+export async function loadConfig(ctx: ExtensionContext, file = configFilePath()): Promise<BalanceConfig> {
+  try {
+    return normalizeConfig(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    // Older releases stored settings in the current Pi session. Migrate those
+    // settings to the agent-wide file so they survive closing/reopening Pi.
+  }
   const entries = ctx.sessionManager.getEntries();
 
   for (let index = entries.length - 1; index >= 0; index--) {
@@ -80,8 +93,23 @@ export function billingFor(config: BalanceConfig, provider: string): ProviderBil
   return Object.hasOwn(config.billing, provider) ? config.billing[provider] : {};
 }
 
-export function persistConfig(pi: ExtensionAPI, config: BalanceConfig): void {
+export async function persistConfig(pi: ExtensionAPI, config: BalanceConfig, file = configFilePath()): Promise<void> {
+  await writeConfigFile(config, file);
   pi.appendEntry(CONFIG_ENTRY_TYPE, config);
+}
+
+async function writeConfigFile(config: BalanceConfig, file: string): Promise<void> {
+  const dir = dirname(file);
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await mkdir(dir, { recursive: true });
+  await writeFile(temp, JSON.stringify(config, null, 2), { encoding: "utf8", mode: 0o600 });
+  try {
+    await rename(temp, file);
+  } catch (error) {
+    const { unlink } = await import("node:fs/promises");
+    await unlink(temp).catch(() => {});
+    throw error;
+  }
 }
 
 // ══════════════════════════════════════════════════════════════
