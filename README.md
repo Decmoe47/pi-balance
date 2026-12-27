@@ -26,6 +26,16 @@
 
 ---
 
+## 🍴 Fork Updates
+
+This fork ([Decmoe47/pi-balance](https://github.com/Decmoe47/pi-balance)) builds on the upstream project with the following main additions:
+
+- **NewAPI provider** — automatic detection with account/token balance display, selectable token quota modes (Auto / Always show / Hidden), and configurable query credentials and Base URL.
+- **OpenAI OAuth / Codex usage** — shows remaining 5-hour and weekly usage with local reset times, plus optional subscription quota drop (percentage-point change) during a session.
+- **Session cost estimates** — optional estimated session cost across all providers/models in the session, including cache reads/writes, per-provider billing multipliers, manual model rates, Models.dev / Pi pricing, and automatic exchange-rate conversion.
+- **DeepSeek peak/off-peak pricing** — estimates direct DeepSeek calls using Beijing-time weekday peak hours (excluding Chinese statutory holidays) and off-peak rates.
+- **Display settings** — configurable quota separator, session statistics toggles, and persisted balance/display/billing settings across Pi restarts.
+
 ## 📋 Features
 
 pi-balance is an **extension** for the [pi coding agent](https://github.com/earendil-works/pi-coding-agent) that automatically fetches and displays your AI provider's API credit balance in the pi **status bar**.
@@ -329,7 +339,7 @@ That's it — the provider auto-registers, appears in the `/balance` menu, and p
 ---
 
 <p align="center">
-  <sub>Built for the <a href="https://github.com/earendil-works/pi-coding-agent">pi coding agent</a> ecosystem</sub>
+  <sub>Fork maintained at <a href="https://github.com/Decmoe47/pi-balance">Decmoe47/pi-balance</a> · Built for the <a href="https://github.com/earendil-works/pi-coding-agent">pi coding agent</a> ecosystem</sub>
   <br>
   <a href="./README.zh-CN.md"><img src="https://img.shields.io/badge/🇨🇳_阅读中文版本-FFD700?style=for-the-badge"></a>
 </p>

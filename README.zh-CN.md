@@ -26,6 +26,16 @@
 
 ---
 
+## 🍴 Fork 更新说明
+
+本 fork（[Decmoe47/pi-balance](https://github.com/Decmoe47/pi-balance)）在上游基础上主要新增了以下功能：
+
+- **NewAPI 提供商** —— 自动识别并显示账户与令牌余额，支持令牌配额显示模式（自动 / 始终显示 / 隐藏），并可配置查询凭据与 Base URL。
+- **OpenAI OAuth / Codex 用量** —— 显示 5 小时与每周剩余用量及本地重置时间，并可在会话中查看订阅配额的下降百分点。
+- **会话费用估算** —— 可按需估算本次会话跨提供商、跨模型的费用，支持缓存读写、提供商计费倍率、手动模型单价、Models.dev / Pi 价格，以及自动汇率换算。
+- **DeepSeek 高峰/低谷计价** —— 直连 DeepSeek 时按北京时间工作日高峰时段（不含中国法定节假日）与低谷时段估算费用。
+- **显示设置** —— 支持自定义配额分隔符、会话统计开关，并在 Pi 重启后保留余额、显示与计费设置。
+
 ## 📋 功能特性
 
 pi-balance 是 [pi 编码代理](https://github.com/earendil-works/pi-coding-agent) 的一款**扩展**，能够自动获取并在 pi **状态栏**中实时显示你的 AI 提供商 API 额度余额。
@@ -329,7 +339,7 @@ import "./providers/yourprovider.js";
 ---
 
 <p align="center">
-  <sub>为 <a href="https://github.com/earendil-works/pi-coding-agent">pi 编码代理</a> 生态构建</sub>
+  <sub>Fork 维护于 <a href="https://github.com/Decmoe47/pi-balance">Decmoe47/pi-balance</a> · 为 <a href="https://github.com/earendil-works/pi-coding-agent">pi 编码代理</a> 生态构建</sub>
   <br>
   <a href="./README.md"><img src="https://img.shields.io/badge/🇬🇧_Read_in_English-6C5CE7?style=for-the-badge"></a>
 </p>
