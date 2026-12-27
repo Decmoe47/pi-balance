@@ -24,8 +24,10 @@ export function loadConfig(ctx: ExtensionContext): BalanceConfig {
 
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
-    if (entry.type !== "custom" || entry.customType !== CONFIG_ENTRY_TYPE) continue;
-    return normalizeConfig(entry.data);
+    // Extension API appendEntry() persists custom_message entries (content), not
+    // SessionEntry custom entries (data). Accept both shapes for compatibility.
+    if ((entry.type !== "custom" && entry.type !== "custom_message") || entry.customType !== CONFIG_ENTRY_TYPE) continue;
+    return normalizeConfig(entry.type === "custom" ? entry.data : entry.content);
   }
 
   return DEFAULT_CONFIG;

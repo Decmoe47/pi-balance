@@ -125,13 +125,13 @@ test("OAuth uses only the official companion and verifies the native registratio
   const path = "/backend-api/wham/usage";
   responses.set(path, { rate_limit: { primary_window: { used_percent: 23, reset_after_seconds: 300 } } });
   Object.assign(ctx.model!, codex);
-  assert.match(await refresh() ?? "", /^Codex: 5h 77% ↻\d{2}:\d{2}$/);
+  assert.match(await refresh() ?? "", /^Codex: 5h 77% \(\d{2}:\d{2}\)$/);
   Object.assign(ctx.model!, { provider: "openai", baseUrl: "https://api.openai.com/v1" });
   responses.set(path + "/chatpass/apps", { items: [{ id: "wrong" }] });
   assert.match(await refresh() ?? "", /^OpenAI: .*登录/);
   assert.equal(calls.length, 2);
   responses.set(path + "/chatpass/apps", { items: [{ id: "app" }] });
-  assert.match(await refresh() ?? "", /^OpenAI: 5h 77% ↻\d{2}:\d{2}$/);
+  assert.match(await refresh() ?? "", /^OpenAI: 5h 77% \(\d{2}:\d{2}\)$/);
   assert.ok(calls.every(c => new URL(c.url).origin === "https://chatgpt.com" &&
     c.headers.get("authorization") === "Bearer " + jwt && !c.headers.has("x-private")));
   Object.assign(ctx.model!, { baseUrl: "https://api.openai.com.fake.example" });

@@ -146,7 +146,7 @@ test("formatCodexUsageStatusline formats remaining percentage and credits fallba
     2000,
   );
   assert.ok(usageReport);
-  assert.equal(formatCodexUsageStatusline(usageReport), "Codex: 5h 54% ↻16:22 · 7d 93% ↻01/03 11:22");
+  assert.equal(formatCodexUsageStatusline(usageReport), "Codex: 5h 54% (16:22) · 7d 93% (01/03 11:22)");
 
   const creditsReport = normalizeAppServerResponse(
     {

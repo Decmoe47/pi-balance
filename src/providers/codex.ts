@@ -320,7 +320,7 @@ export function formatCodexUsageStatusline(
     const reset = formatResetTime(window.resetsAt, minutes >= 1440);
     const delta = deltas?.get(subscriptionWindowKey(snapshot.limitId, slot, minutes)) ?? 0;
     const consumed = delta > 0 ? ` (-${formatNumber(delta, "0")}%)` : "";
-    parts.push(`${label} ${formatRemainingPercent(window)}${consumed}${reset ? ` ↻${reset}` : ""}`);
+    parts.push(`${label} ${formatRemainingPercent(window)}${consumed}${reset ? ` (${reset})` : ""}`);
   }
   if (!parts.length && snapshot.credits) parts.push(formatCredits(snapshot.credits));
   return `${name}${formatCodexStatuslineSuffix(snapshot)}: ${parts.join(quotaSeparator({ separator })) || "unavailable"}`;

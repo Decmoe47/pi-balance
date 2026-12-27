@@ -77,7 +77,7 @@ test("Kimi displays remaining 5h and weekly quota with resets and enabled booste
     boosterWallet: { status: "STATUS_ENABLED", balance: { amountLeft: "1050000000" } },
   }]);
   assert.deepEqual(await moonshotProvider.fetchBalance(createContext()), {
-    text: "Kimi: 5h·56%↺2h30m · 7d·80%↺6d · ¥10.50",
+    text: "Kimi: 5h·56% (2h30m) · 7d·80% (6d) · ¥10.50",
   });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "https://api.kimi.com/coding/v1/usages");
@@ -130,7 +130,7 @@ test("Kimi reads array payloads and weekly windows with numeric reset timestamps
     { window: { duration: 7, timeUnit: "TIME_UNIT_DAY" }, detail: { total: 100, used: 20, resetAt: NOW + 86400000 } },
   ] }]);
   assert.deepEqual(await moonshotProvider.fetchBalance(createContext()), {
-    text: "Kimi: 5h·75%↺1m · 7d·80%↺1d",
+    text: "Kimi: 5h·75% (1m) · 7d·80% (1d)",
   });
 });
 
@@ -158,7 +158,7 @@ test("Kimi rounds reset durations across hour and day boundaries", async (t) => 
     usage: { limit: 100, used: 40, resetTime: new Date(NOW + 7 * 86400000 - 1).toISOString() },
   }]);
   assert.deepEqual(await moonshotProvider.fetchBalance(createContext()), {
-    text: "Kimi: 5h·80%↺3h · 7d·60%↺7d",
+    text: "Kimi: 5h·80% (3h) · 7d·60% (7d)",
   });
 });
 

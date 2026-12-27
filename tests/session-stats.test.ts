@@ -100,25 +100,26 @@ function harness(config: Partial<BalanceConfig>) {
   let status: string | undefined;
   let handlers = new Map<string, Handler>();
   let jwt = "";
+  let kimiKey = "relay-key";
   let seq = 0;
   let session = "session-id";
   const entries: SessionEntry[] = [];
   const append = (entry: object) => entries.push({ id: String(++seq), ...entry } as SessionEntry);
-  append({ type: "custom", customType: CONFIG_ENTRY_TYPE, data: config });
+  append({ type: "custom_message", customType: CONFIG_ENTRY_TYPE, content: config });
   const relay = { id: "openai/model-a", provider: "relay", baseUrl: "https://relay.example/v1", cost: piRates } as Model<Api>;
   const coder = { id: "model-a", provider: "openai-codex", baseUrl: "https://chatgpt.com/backend-api" } as Model<Api>;
   const ctx = {
     model: relay,
     sessionManager: { getEntries: () => [...entries], getSessionId: () => session },
     modelRegistry: {
-      getApiKeyAndHeaders: async (m: Model<Api>) => ({ ok: true, apiKey: m.provider === "openai-codex" ? jwt : "relay-key" }),
+      getApiKeyAndHeaders: async (m: Model<Api>) => ({ ok: true, apiKey: m.provider === "openai-codex" ? jwt : m.provider === "kimi" ? kimiKey : "relay-key" }),
       isUsingOAuth: (m: Model<Api>) => m.provider === "openai-codex",
       find: () => undefined,
       getProviderDisplayName: (provider: string) => provider === "relay" ? "bearlab" : provider,
     },
     ui: { setStatus: (_: string, value?: string) => { status = value; } },
   } as unknown as ExtensionContext;
-  const appendEntry = (customType: string, data: unknown) => append({ type: "custom", customType, data });
+  const appendEntry = (customType: string, data: unknown) => append({ type: "custom_message", customType, content: data });
   const start = () => {
     handlers = new Map();
     extension({
@@ -135,6 +136,7 @@ function harness(config: Partial<BalanceConfig>) {
     account: (id: string) => { jwt = "x." + Buffer.from(JSON.stringify({
       "https://api.openai.com/auth": { chatgpt_account_id: id },
     })).toString("base64url") + ".y"; },
+    kimiAccount: (id: string) => { kimiKey = id; },
   };
 }
 
@@ -202,7 +204,7 @@ test("Codex tracks each window and restores baselines, but never compares across
   secondary = 7;
   await h.emit("model_select");
   await waitFor(() => /5h 54% \(-3%\) .* \/ 7d 93% \(-1%\)/.test(h.status() ?? ""));
-  assert.ok(h.entries.some((entry) => entry.type === "custom" && entry.customType === SUBSCRIPTION_ENTRY));
+  assert.ok(h.entries.some((entry) => entry.type === "custom_message" && entry.customType === SUBSCRIPTION_ENTRY));
   await h.emit("session_shutdown");
   h.restart();
   await h.emit("session_start");
@@ -211,22 +213,22 @@ test("Codex tracks each window and restores baselines, but never compares across
   primary = 48; // A new window can already have a higher usage at the next poll.
   secondary = 8;
   await h.emit("model_select");
-  await waitFor(() => /5h 52% ↻.* \/ 7d 92% \(-2%\)/.test(h.status() ?? ""));
+  await waitFor(() => /5h 52% \(.*\).* \/ 7d 92% \(-2%\)/.test(h.status() ?? ""));
   h.account("second");
   secondary = 9;
   await h.emit("model_select");
-  await waitFor(() => /7d 91% ↻/.test(h.status() ?? ""));
+  await waitFor(() => /7d 91% \(.*\)/.test(h.status() ?? ""));
   h.ctx.model = h.relay;
   await h.emit("model_select");
   await waitFor(() => h.status() === "bearlab: $10.00");
   h.ctx.model = h.coder;
   secondary = 10;
   await h.emit("model_select");
-  await waitFor(() => /7d 90% ↻/.test(h.status() ?? ""));
+  await waitFor(() => /7d 90% \(.*\)/.test(h.status() ?? ""));
   h.fork();
   secondary = 11;
   await h.emit("session_start");
-  await waitFor(() => /7d 89% ↻/.test(h.status() ?? ""));
+  await waitFor(() => /7d 89% \(.*\)/.test(h.status() ?? ""));
   await h.emit("session_shutdown");
 });
 
@@ -244,13 +246,13 @@ test("Kimi subscription uses its own credential scope and the selected separator
   const h = harness({ showSubscriptionUsage: true, separator: "◆" });
   h.ctx.model = { ...h.relay, provider: "kimi", baseUrl: "https://api.kimi.com/coding/v1" };
   await h.emit("session_start");
-  await waitFor(() => /5h◆57%↺.* ◆ 7d◆94%/.test(h.status() ?? ""));
+  await waitFor(() => /5h◆57% \(.*\) ◆ 7d◆94%/.test(h.status() ?? ""));
   used = 46;
   weekly = 7;
   await h.emit("model_select");
   await waitFor(() => /5h◆54% \(-3%\).* ◆ 7d◆93% \(-1%\)/.test(h.status() ?? ""));
-  h.ctx.model = { ...h.ctx.model, headers: { Authorization: "Bearer new-key" } };
+  h.kimiAccount("new-key");
   await h.emit("model_select");
-  await waitFor(() => /5h◆54%↺.* ◆ 7d◆93%↺/.test(h.status() ?? ""));
+  await waitFor(() => /5h◆54% \(.*\) ◆ 7d◆93% \(.*\)/.test(h.status() ?? ""));
   await h.emit("session_shutdown");
 });

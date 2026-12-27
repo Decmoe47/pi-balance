@@ -24,9 +24,10 @@ export class SubscriptionTracker {
   restore(ctx: ExtensionContext) {
     this.state = undefined;
     const entry = ctx.sessionManager.getEntries().slice().reverse().find(
-      (entry) => entry.type === "custom" && entry.customType === SUBSCRIPTION_ENTRY);
-    if (entry?.type !== "custom") return;
-    const data = getRecord(entry.data);
+      (entry) => (entry.type === "custom" || entry.type === "custom_message") && entry.customType === SUBSCRIPTION_ENTRY);
+    if (!entry || (entry.type !== "custom" && entry.type !== "custom_message")) return;
+    const data = getRecord(entry.type === "custom" ? entry.data : entry.content);
+    if (!data) return;
     if (!data || typeof data.session !== "string" || data.session !== ctx.sessionManager.getSessionId() ||
         typeof data.provider !== "string" || typeof data.account !== "string" ||
         (data.kind !== "codex" && data.kind !== "moonshot")) return;

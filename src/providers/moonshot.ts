@@ -219,12 +219,12 @@ function formatKimiWindow(
     const minutes = Math.ceil((reset - now) / 60000);
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    text += `↺${hours > 0 ? `${hours}h` : ""}${rest > 0 ? `${rest}m` : ""}`;
+    text += ` (${hours > 0 ? `${hours}h` : ""}${rest > 0 ? `${rest}m` : ""})`;
   } else {
     const hours = Math.ceil((reset - now) / 3600000);
     const days = Math.floor(hours / 24);
     const rest = hours % 24;
-    text += `↺${days > 0 ? `${days}d` : ""}${rest > 0 ? `${rest}h` : ""}`;
+    text += ` (${days > 0 ? `${days}d` : ""}${rest > 0 ? `${rest}h` : ""})`;
   }
   return text;
 }
