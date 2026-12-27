@@ -1,15 +1,18 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { createHash } from "node:crypto";
 import type {
   BalanceResult,
   BalanceConfig,
   FetchContext,
   ProviderSupport,
+  KimiUsageReport,
 } from "../types.js";
-import { getJson, getProviderRootUrl, getRecord, toNumber } from "../utils.js";
+import { formatNumber, getJson, getProviderRootUrl, getRecord, quotaSeparator, toNumber } from "../utils.js";
 import type { BalanceProvider } from "./types.js";
 import { registry } from "./registry.js";
 import { t } from "../i18n/index.js";
+import { subscriptionWindowKey } from "../subscription.js";
 
 /** Extract Moonshot available balance */
 export function extractMoonshotAvailableBalance(value: unknown): number | undefined {
@@ -55,12 +58,17 @@ export const moonshotProvider: BalanceProvider = {
     context: FetchContext,
     signal?: AbortSignal,
   ): Promise<BalanceResult | undefined> {
-    const { model, baseUrl, headers } = context;
+    const { model, baseUrl, headers, config } = context;
     const root = getProviderRootUrl(baseUrl);
 
     if (isKimiCoding(model, baseUrl)) {
-      const statsText = await fetchKimiCodingStatus(root, headers, signal);
-      if (statsText) return { text: statsText };
+      const report = await fetchKimiCodingUsage(root, headers, signal);
+      if (report) {
+        const unit = report.boosterLeft !== undefined ? "¥" : undefined;
+        return config.showSubscriptionUsage
+          ? { subscription: report, unit }
+          : { text: formatKimiCodingStatus(report, config.separator), ...(config.showSessionCost && unit ? { unit } : {}) };
+      }
     }
 
     // Standard Moonshot API balance endpoint, also used as a Kimi fallback.
@@ -199,9 +207,12 @@ function formatKimiWindow(
   ratio: number | undefined,
   reset: number | undefined,
   now: number,
+  separator: string,
+  delta = 0,
 ): string | undefined {
   if (ratio === undefined) return undefined;
-  let text = `${name}·${Math.round((1 - ratio) * 100)}%`;
+  let text = `${name}${separator}${Math.round((1 - ratio) * 100)}%`;
+  if (delta > 0) text += ` (-${formatNumber(delta, "0")}%)`;
   if (reset === undefined || reset <= now) return text;
 
   if (name === "5h") {
@@ -218,26 +229,45 @@ function formatKimiWindow(
   return text;
 }
 
-function formatKimiCodingStatus(stats: KimiRatios, now = Date.now()): string {
+export function formatKimiCodingStatus(
+  report: KimiUsageReport, separator = "·", deltas?: ReadonlyMap<string, number>,
+): string {
+  const { primary, secondary } = report.snapshots[0] ?? {};
   const parts = [
-    formatKimiWindow("5h", stats.ratio5, stats.reset5, now),
-    formatKimiWindow("7d", stats.ratio7, stats.reset7, now),
+    formatKimiWindow("5h", primary && primary.usedPercent / 100, primary && (primary.resetsAt ?? 0) * 1000,
+      report.capturedAt, separator, deltas?.get(subscriptionWindowKey("kimi", "primary", 300))),
+    formatKimiWindow("7d", secondary && secondary.usedPercent / 100, secondary && (secondary.resetsAt ?? 0) * 1000,
+      report.capturedAt, separator, deltas?.get(subscriptionWindowKey("kimi", "secondary", 10080))),
   ].filter((part): part is string => part !== undefined);
-  if (stats.boosterLeft !== undefined) parts.push(`¥${stats.boosterLeft.toFixed(2)}`);
-  return `Kimi: ${parts.join(" ")}`;
+  if (report.boosterLeft !== undefined) parts.push(`¥${report.boosterLeft.toFixed(2)}`);
+  return `Kimi: ${parts.join(quotaSeparator({ separator }))}`;
 }
 
-async function fetchKimiCodingStatus(
+async function fetchKimiCodingUsage(
   root: string,
   headers: Record<string, string>,
   signal?: AbortSignal,
-): Promise<string | undefined> {
+): Promise<KimiUsageReport | undefined> {
   const candidates = [`${root}/v1/usages`, `${root}/usages`];
   for (const url of candidates) {
     if (signal?.aborted) return undefined;
     const data = await getJson(url, { ...headers, "User-Agent": "KimiCLI/1.6" }, signal);
     const ratios = extractKimiUsagesRatio(data);
-    if (ratios) return formatKimiCodingStatus(ratios);
+    if (ratios) {
+      // The usage endpoint has no account ID. Never compare across credentials.
+      const auth = Object.entries(headers).filter(([key]) => /^(authorization|x-api-key)$/i.test(key))
+        .map(([key, value]) => [key.toLowerCase(), value]).sort();
+      const window = (ratio: number | undefined, reset: number | undefined, windowMinutes: number) =>
+        ratio === undefined ? undefined : { usedPercent: ratio * 100, resetsAt: reset && reset / 1000, windowMinutes };
+      return {
+        source: "kimi", capturedAt: Date.now(), boosterLeft: ratios.boosterLeft,
+        accountKey: auth.length ? createHash("sha256").update(JSON.stringify([root, auth])).digest("hex") : undefined,
+        snapshots: [{
+          limitId: "kimi", primary: window(ratios.ratio5, ratios.reset5, 300),
+          secondary: window(ratios.ratio7, ratios.reset7, 10080),
+        }],
+      };
+    }
   }
   return undefined;
 }

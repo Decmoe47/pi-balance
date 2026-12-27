@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { t } from "../i18n/index.js";
-import { formatBalance, getJson, getRecord, normalizeBaseUrl } from "../utils.js";
+import { formatBalance, getJson, getRecord, normalizeBaseUrl, quotaSeparator } from "../utils.js";
 import { billingBalance, getDisplay, getRoot, payload, quotaBalance } from "./apizn.js";
 import type { BalanceProvider } from "./types.js";
 
@@ -131,7 +131,11 @@ export const newApiProvider: BalanceProvider = {
       parts.push("Token Unlimited");
     }
     // A recognized NewAPI response may have no visible quota in this mode.
-    return { detail: parts.length ? parts.join(" · ") : undefined };
+    return {
+      detail: parts.length ? parts.join(quotaSeparator(config)) : undefined,
+      unit: display.unit,
+      usdRate: display.unit === "pt " || display.unit === "tokens " ? undefined : display.rate,
+    };
   },
 };
 

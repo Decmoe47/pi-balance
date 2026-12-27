@@ -30,13 +30,16 @@ import {
   truncateEnd,
   hasHeader,
   redactErrorBody,
+  quotaSeparator,
 } from "../utils.js";
 import * as os from "node:os";
+import { createHash } from "node:crypto";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { BalanceProvider, ExtraMenuAction } from "./types.js";
 import { registry } from "./registry.js";
 import { t } from "../i18n/index.js";
+import { subscriptionWindowKey } from "../subscription.js";
 
 // ══════════════════════════════════════════════════════════════
 // Codex: balance fetching
@@ -60,10 +63,17 @@ async function queryCodexUsageViaPiAuth(
   const payload = getRecord(data);
   if (!payload) return undefined;
 
-  return normalizeBackendPayload(payload, Date.now(), "pi-auth");
+  const report = normalizeBackendPayload(payload, Date.now(), "pi-auth");
+  if (!report) return;
+  const claims = codexTokenClaims(extractBearerToken(headers) ?? "");
+  const auth = getRecord(claims?.[JWT_CLAIM_PATH]);
+  const account = codexHeaders["chatgpt-account-id"];
+  const user = asString(auth?.chatgpt_user_id) ?? asString(claims?.sub);
+  return { ...report, accountKey: accountKey("pi-auth", [account, user]) };
 }
 
 async function queryCodexUsageViaAppServer(
+  identifyAccount: boolean,
   signal?: AbortSignal,
 ): Promise<CodexUsageReport | undefined> {
   const client = new CodexAppServerClient(CODEX_APP_SERVER_TIMEOUT_MS, signal);
@@ -77,9 +87,16 @@ async function queryCodexUsageViaAppServer(
       },
     });
     client.notify("initialized");
-    const result = await client.request("account/rateLimits/read", undefined);
+    const [result, identity] = await Promise.all([
+      client.request("account/rateLimits/read", undefined),
+      identifyAccount ? client.request("account/read", { refreshToken: false }).catch(() => undefined) : undefined,
+    ]);
     const payload = getRecord(result);
-    return payload ? normalizeAppServerResponse(payload, Date.now()) : undefined;
+    const report = payload ? normalizeAppServerResponse(payload, Date.now()) : undefined;
+    const account = getRecord(getRecord(identity)?.account);
+    const email = asString(account?.email)?.trim().toLowerCase();
+    return report && email && account?.type === "chatgpt"
+      ? { ...report, accountKey: accountKey("codex-app-server", [email]) } : report;
   } catch {
     return undefined;
   } finally {
@@ -120,12 +137,19 @@ function extractBearerToken(headers: Record<string, string | null>): string | un
 }
 
 function extractCodexAccountId(token: string): string | undefined {
+  return asString(getRecord(codexTokenClaims(token)?.[JWT_CLAIM_PATH])?.chatgpt_account_id);
+}
+
+function accountKey(source: string, parts: (string | undefined)[]): string {
+  return createHash("sha256").update(JSON.stringify([source, ...parts])).digest("hex");
+}
+
+function codexTokenClaims(token: string) {
   const parts = token.split(".");
   if (parts.length !== 3) return undefined;
 
   try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as unknown;
-    return asString(getRecord(getRecord(payload)?.[JWT_CLAIM_PATH])?.chatgpt_account_id);
+    return getRecord(JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")));
   } catch {
     return undefined;
   }
@@ -141,7 +165,7 @@ export function normalizeBackendPayload(
   source: "pi-auth" | "codex-app-server",
 ): CodexUsageReport | undefined {
   const snapshots: NormalizedRateLimitSnapshot[] = [];
-  const primary = normalizeBackendSnapshot("codex", undefined, payload.rate_limit, payload.credits);
+  const primary = normalizeBackendSnapshot("codex", undefined, payload.rate_limit, payload.credits, capturedAt);
   if (primary) snapshots.push(primary);
 
   const additional = Array.isArray(payload.additional_rate_limits) ? payload.additional_rate_limits : [];
@@ -155,6 +179,7 @@ export function normalizeBackendPayload(
       asString(additionalLimit.limit_name),
       additionalLimit.rate_limit,
       undefined,
+      capturedAt,
     );
     if (snapshot) snapshots.push(snapshot);
   }
@@ -169,26 +194,29 @@ function normalizeBackendSnapshot(
   limitName: string | undefined,
   rateLimit: unknown,
   credits: unknown,
+  capturedAt: number,
 ): NormalizedRateLimitSnapshot | undefined {
   const details = getRecord(rateLimit);
-  const primary = details ? normalizeBackendWindow(details.primary_window) : undefined;
-  const secondary = details ? normalizeBackendWindow(details.secondary_window) : undefined;
+  const primary = details ? normalizeBackendWindow(details.primary_window, capturedAt) : undefined;
+  const secondary = details ? normalizeBackendWindow(details.secondary_window, capturedAt) : undefined;
   const normalizedCredits = normalizeCredits(credits, "backend");
   if (!primary && !secondary && !normalizedCredits) return undefined;
   return { limitId, limitName, primary, secondary, credits: normalizedCredits };
 }
 
-function normalizeBackendWindow(value: unknown): NormalizedRateLimitWindow | undefined {
+function normalizeBackendWindow(value: unknown, capturedAt: number): NormalizedRateLimitWindow | undefined {
   const window = getRecord(value);
   if (!window) return undefined;
   const usedPercent = toNumber(window.used_percent);
   if (usedPercent === undefined) return undefined;
   const limitSeconds = toNumber(window.limit_window_seconds);
+  const reset = toNumber(window.reset_at);
+  const after = toNumber(window.reset_after_seconds);
   return {
     usedPercent,
     windowMinutes: limitSeconds && limitSeconds > 0 ? Math.ceil(limitSeconds / 60) : undefined,
-    resetsAt: toNumber(window.reset_at) ?? (toNumber(window.reset_after_seconds) !== undefined
-      ? Date.now() / 1000 + Number(window.reset_after_seconds) : undefined),
+    resetsAt: reset ?? (after !== undefined && after >= 0 ? capturedAt / 1000 + after : undefined),
+    ...(reset === undefined && after !== undefined && after >= 0 ? { approximateReset: true } : {}),
   };
 }
 
@@ -275,22 +303,27 @@ function normalizeCredits(
 export function formatCodexUsageStatusline(
   report: CodexUsageReport,
   model?: Pick<Model<Api>, "id" | "name" | "provider">,
+  separator?: string,
+  deltas?: ReadonlyMap<string, number>,
 ): string {
   const snapshot = selectCodexSnapshot(report, model);
   const name = model?.provider === "openai" ? "OpenAI" : "Codex";
   if (!snapshot) return `${name}: unavailable`;
 
   const parts: string[] = [];
-  for (const [window, fallbackMinutes] of [[snapshot.primary, 300], [snapshot.secondary, 10080]] as const) {
+  for (const [slot, fallbackMinutes] of [["primary", 300], ["secondary", 10080]] as const) {
+    const window = snapshot[slot];
     if (!window) continue;
     const minutes = window.windowMinutes || fallbackMinutes;
     const label = minutes % 1440 === 0 ? minutes / 1440 + "d" :
       minutes % 60 === 0 ? minutes / 60 + "h" : minutes + "m";
     const reset = formatResetTime(window.resetsAt, minutes >= 1440);
-    parts.push(`${label} ${formatRemainingPercent(window)}${reset ? ` ↻${reset}` : ""}`);
+    const delta = deltas?.get(subscriptionWindowKey(snapshot.limitId, slot, minutes)) ?? 0;
+    const consumed = delta > 0 ? ` (-${formatNumber(delta, "0")}%)` : "";
+    parts.push(`${label} ${formatRemainingPercent(window)}${consumed}${reset ? ` ↻${reset}` : ""}`);
   }
   if (!parts.length && snapshot.credits) parts.push(formatCredits(snapshot.credits));
-  return `${name}${formatCodexStatuslineSuffix(snapshot)}: ${parts.join(" · ") || "unavailable"}`;
+  return `${name}${formatCodexStatuslineSuffix(snapshot)}: ${parts.join(quotaSeparator({ separator })) || "unavailable"}`;
 }
 
 function formatResetTime(resetsAt: number | undefined, includeDate: boolean): string | undefined {
@@ -606,17 +639,17 @@ export const codexProvider: BalanceProvider = {
       const headers = await companionHeaders(context, signal);
       if (!headers) return { text: `OpenAI: ${t("codex_login")}` };
       const usage = await queryCodexUsageViaPiAuth(headers, signal);
-      if (usage) return { text: formatCodexUsageStatusline(usage, context.model) };
+      if (usage) return { subscription: usage };
       return;
     }
 
     const report =
       (await queryCodexUsageViaPiAuth(context.headers, signal)) ??
       (!signal?.aborted && context.config.codexAppServerFallback
-        ? await queryCodexUsageViaAppServer(signal)
+        ? await queryCodexUsageViaAppServer(context.config.showSubscriptionUsage, signal)
         : undefined);
 
-    return report ? { text: formatCodexUsageStatusline(report, context.model) } : undefined;
+    return report ? { subscription: report } : undefined;
   },
 
   getSupport(ctx: ExtensionContext, config: BalanceConfig): ProviderSupport {

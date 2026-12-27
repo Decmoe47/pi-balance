@@ -1,7 +1,12 @@
 import {
+  DEFAULT_CONFIG,
   MAX_ERROR_BODY_CHARS,
   REQUEST_TIMEOUT_MS,
 } from "./types.js";
+
+export function quotaSeparator(config?: { separator?: string }): string {
+  return ` ${config?.separator ?? DEFAULT_CONFIG.separator} `;
+}
 
 // ══════════════════════════════════════════════════════════════
 // Pure data helpers

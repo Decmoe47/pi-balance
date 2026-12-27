@@ -10,6 +10,7 @@ import { registry } from "./providers/registry.js";
 import { createSub2ApiDiscovery } from "./providers/sub2api.js";
 import { openLiveMenu, type LiveMenuOption } from "./menu-ui.js";
 import { t } from "./i18n/index.js";
+import { openDisplayEditor, subscriptionWarning, type DisplayEditor } from "./display-settings.js";
 
 function providerMatchesModel(provider: BalanceProvider, ctx: ExtensionContext): boolean {
   const model = ctx.model;
@@ -28,6 +29,7 @@ export async function openBalanceMenu(
   onConfigChange: (cfg: BalanceConfig) => Promise<void>,
 ): Promise<void> {
   let settings = false;
+  let displayEditor: DisplayEditor | undefined;
   let latest = initialConfig;
   await openLiveMenu(ctx, "pi-balance", (update) => {
     const providers = registry.getAll();
@@ -60,6 +62,17 @@ export async function openBalanceMenu(
     return {
       getOptions() {
         const options: LiveMenuOption[] = [{ value: "refresh", label: t("menu_refresh") }];
+        const displayOpen = expanded.has("display-settings");
+        options.push({ value: "display-settings", label: `${displayOpen ? "▼" : "▶"} ${t("display_settings")}` });
+        if (displayOpen) {
+          options.push(
+            { value: "separator", label: `  ${t("display_separator")}: ${config.separator}` },
+            { value: "session-cost", label: `  ${config.showSessionCost ? "◉" : "○"} ${t("display_session_cost")}` },
+            { value: "subscription-usage", label: `  ${config.showSubscriptionUsage ? "◉" : "○"} ${t("display_subscription_usage")}` },
+            { value: "subscription-note", label: `  ${t("display_subscription_note")}`, tone: "muted" },
+            { value: "billing", label: `  ${t("display_billing")}` },
+          );
+        }
         extraActions.clear();
         for (const provider of providers) {
           const support = supports?.find((item) => item.provider.key === provider.key);
@@ -94,6 +107,26 @@ export async function openBalanceMenu(
         return options;
       },
       onSelect(value) {
+        if (value === "display-settings") {
+          if (!expanded.delete(value)) expanded.add(value);
+          update();
+          return;
+        }
+        if (value === "session-cost" || value === "subscription-usage") {
+          if (value === "subscription-usage" && !config.showSubscriptionUsage) ctx.ui.notify(subscriptionWarning, "info");
+          apply(value === "session-cost"
+            ? { ...config, showSessionCost: !config.showSessionCost }
+            : { ...config, showSubscriptionUsage: !config.showSubscriptionUsage });
+          return;
+        }
+        if (value === "subscription-note") {
+          ctx.ui.notify(subscriptionWarning, "info");
+          return;
+        }
+        if (value === "separator" || value === "billing") {
+          displayEditor = value;
+          return "close";
+        }
         if (value === "settings") {
           settings = true;
           return "close";
@@ -130,6 +163,7 @@ export async function openBalanceMenu(
       },
     };
   });
+  if (displayEditor) await openDisplayEditor(displayEditor, ctx, latest, onConfigChange);
   if (settings && await configureNewApi(ctx)) await onConfigChange(latest);
 }
 

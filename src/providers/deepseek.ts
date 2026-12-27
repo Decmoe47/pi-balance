@@ -66,7 +66,7 @@ export const deepseekProvider: BalanceProvider = {
       const rate = Number(process.env.PI_BALANCE_CNY_RATE);
       const converted = amount * rate;
       if (Number.isFinite(rate) && rate > 0 && Number.isFinite(converted)) {
-        return { amount: converted, unit: "¥" };
+        return { amount: converted, unit: "¥", usdRate: rate };
       }
     }
 

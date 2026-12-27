@@ -204,6 +204,46 @@ test("RPC retains the select dialog instead of invoking unsupported custom UI", 
   assert.deepEqual(changes.map((cfg) => cfg.newApiTokenDisplay), ["always"]);
 });
 
+test("RPC display settings configure a custom separator, both stats and independent billing settings", async (t) => {
+  let config = DEFAULT_CONFIG;
+  const choices: string[] = [];
+  const inputs: string[] = [];
+  const notify = t.mock.fn();
+  const model = { provider: "relay", id: "model-a" };
+  const ctx = {
+    mode: "rpc", model,
+    modelRegistry: { getAll: () => [model], getAvailable: () => [] },
+    sessionManager: { getEntries: () => [] },
+    ui: {
+      select: async (_title: string, options: string[]) => {
+        const choice = choices.shift();
+        const option = options.find((label) => choice !== undefined && label.includes(choice));
+        assert.ok(option, `missing option ${choice}`);
+        return option;
+      },
+      input: async () => inputs.shift(),
+      notify,
+    },
+  } as unknown as ExtensionContext;
+  async function menu(action: string[], values: string[] = []) {
+    choices.push("▶ Display settings", ...action);
+    inputs.push(...values);
+    await openBalanceMenu({} as ExtensionAPI, ctx, config, async (next) => { config = next; });
+    assert.deepEqual(choices, []);
+    assert.deepEqual(inputs, []);
+  }
+  await menu(["Show estimated session cost", "Show subscription quota usage", "Quota separator", "Custom separator"], ["◆"]);
+  assert.equal(config.separator, "◆");
+  assert.equal(config.showSessionCost, true);
+  assert.equal(config.showSubscriptionUsage, true);
+  assert.match(String(notify.mock.calls[0].arguments[0]), /account-wide quota changes/);
+  await menu(["Billing settings by provider", "relay", "Billing multiplier", "Manual currency conversion",
+    "Model price overrides", "model-a", "Back"], ["1.5", "CNY", "7.2", "1, 2, 0.5, 3"]);
+  assert.deepEqual(config.billing.relay, {
+    multiplier: 1.5, usdRates: { CNY: 7.2 }, models: { "model-a": { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 3 } },
+  });
+});
+
 test("dedicated Sub2Api menu also toggles in place without awaiting balance IO", async (t) => {
   const pending = Promise.withResolvers<void>();
   const h = harness(t);

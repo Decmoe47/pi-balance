@@ -75,7 +75,7 @@ test("DeepSeek preserves debt instead of hiding it behind an empty currency", as
 
 test("DeepSeek converts the selected USD balance when a valid rate is configured", async (t) => {
   mockBalance(t, [{ currency: "USD", total_balance: "10" }], "7.2");
-  assert.deepEqual(await deepseekProvider.fetchBalance(context), { amount: 72, unit: "¥" });
+  assert.deepEqual(await deepseekProvider.fetchBalance(context), { amount: 72, unit: "¥", usdRate: 7.2 });
 });
 
 for (const rate of ["invalid", "0", "-1", "Infinity", "1e309"]) {

@@ -131,6 +131,11 @@ DeepSeek: ¥49.87
 
 ### 配置说明
 
+打开 **`/balance → 显示设置`** 可选择 `·`、`/`、`|` 或自定义额度分隔符，也可开启以下两项统计。两项统计默认关闭，设置随 Pi 会话保存。
+
+- **会话估算费用**（例如 `会话 ≈ ¥0.28`）读取 Pi 保存的实际 Token 用量，分别计算普通输入、输出、缓存读取和缓存写入，并汇总会话中使用过的模型和 Provider。可在 **按 Provider 设置计费** 中分别设置计费倍率（默认 `1.0`）、模型价格（美元/百万 Token）及手动汇率（每美元对应的余额单位）。价格优先使用手动覆盖，其次是 [Models.dev](https://models.dev) 原厂价格，最后是 Pi 模型价格。Models.dev 目录保存在本地，超过 24 小时后按需更新。换算优先使用当前 Provider 公布的比例；缺少有效价格或汇率时显示「未知」。价格或设置变动时，会按已保存的用量重新估算。
+- **订阅额度消耗**显示 Codex 或 Kimi Code 各时间窗口内的额度下降百分比，例如 `5h 54% (-3%)`。恢复会话或 `/reload` 后沿用基准；窗口重置或切换 Provider、账号时重新记录基准。Subscription usage is based on account-wide quota changes and may be inaccurate when other sessions or clients are active.
+
 - **APIZN（API 智纽）** 会根据 `apizn` / `apizn-*` / `zn` provider ID 或 `apizn.com` 域名自动识别，复用当前模型的 API 地址、路径前缀和认证 headers，无需另行登录。优先读取 Key 允许查询的账户额度，再尝试兼容的 billing 接口（其统计范围由站点的账户/Key 统计设置决定）；若只能获得 Key 额度，会明确显示 `APIZN Key: $…` 或 `APIZN Key: ∞`（表示 Key 不限额，不代表账户余额无限）。单位及汇率读取站点公开的 `/api/status`，不会把原始 quota 数值当作美元。可通过 `/balance enable apizn`、`/balance disable apizn` 开关显示。
 - **DeepSeek 多币种余额** 会按币种分别汇总，显示数值最大的非零余额；数值相同时按币种代码稳定选择，零余额和负余额也会显示。将 `PI_BALANCE_CNY_RATE` 设置为有限正数的美元兑人民币汇率（例如 `7.2`），可将选中的美元余额换算成人民币显示。不同币种的金额不会直接相加。
 - **Kimi Code 额度** 按可用时间窗口显示剩余百分比，例如 `Kimi: 5h·56%↺2h30m 7d·80%↺6d`。已启用的加量钱包以人民币显示，保留两位小数。支持识别 `kimi` / `kimi-*` provider 和 `kimi.com` 接口，与 Moonshot 共用 `moonshot` 显示开关。额度接口不可用时，会尝试标准 Moonshot 余额接口。

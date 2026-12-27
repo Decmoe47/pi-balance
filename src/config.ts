@@ -3,6 +3,7 @@ import type {
   BalanceConfig,
   ProviderKey,
   ProviderDefinition,
+  ProviderBilling,
 } from "./types.js";
 import {
   CONFIG_ENTRY_TYPE,
@@ -10,6 +11,7 @@ import {
   PROVIDER_KEYS,
 } from "./types.js";
 import { getRecord } from "./utils.js";
+import { parsePrices, priceNumber } from "./pricing.js";
 
 const PROVIDER_KEY_SET = new Set<string>(PROVIDER_KEYS);
 
@@ -45,7 +47,35 @@ function normalizeConfig(value: unknown): BalanceConfig {
     newApiTokenDisplay: record?.newApiTokenDisplay === "always" || record?.newApiTokenDisplay === "hidden"
       ? record.newApiTokenDisplay
       : DEFAULT_CONFIG.newApiTokenDisplay,
+    separator: validSeparator(record?.separator) ? record.separator : DEFAULT_CONFIG.separator,
+    showSessionCost: record?.showSessionCost === true,
+    showSubscriptionUsage: record?.showSubscriptionUsage === true,
+    billing: Object.fromEntries(Object.entries(getRecord(record?.billing) ?? {}).flatMap(([id, value]) => {
+      const item = getRecord(value);
+      if (!item) return [];
+      const settings: ProviderBilling = {
+        multiplier: priceNumber(item.multiplier),
+        usdRates: Object.fromEntries(Object.entries(getRecord(item.usdRates) ?? {}).flatMap(([unit, value]) => {
+          const rate = priceNumber(value);
+          return rate ? [[unit, rate]] : [];
+        })),
+        models: Object.fromEntries(Object.entries(getRecord(item.models) ?? {}).flatMap(([id, value]) => {
+          const prices = parsePrices(value);
+          return prices ? [[id, prices]] : [];
+        })),
+      };
+      return [[id, settings]];
+    })),
   };
+}
+
+export function validSeparator(value: unknown): value is string {
+  return typeof value === "string" && value === value.trim() &&
+    [...value].length >= 1 && [...value].length <= 12 && !/\p{C}|[\p{Zl}\p{Zp}]/u.test(value);
+}
+
+export function billingFor(config: BalanceConfig, provider: string): ProviderBilling {
+  return Object.hasOwn(config.billing, provider) ? config.billing[provider] : {};
 }
 
 export function persistConfig(pi: ExtensionAPI, config: BalanceConfig): void {

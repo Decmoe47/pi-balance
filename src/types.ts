@@ -1,10 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 
 // ── Balance result ───────────────────────────────────────────
-export type BalanceResult =
+export type BalanceResult = (
   | { amount: number; unit: string }
-  | { detail: string | undefined } // Body prefixed with the current provider name; undefined hides the status.
-  | { text: string };
+  | { detail: string | undefined }
+  | { text: string }
+  | { subscription: SubscriptionReport }
+) & { unit?: string; usdRate?: number };
 
 // ── Fetch context passed to every provider ───────────────────
 export type FetchContext = {
@@ -43,6 +45,17 @@ export type BalanceConfig = {
   disabledSub2ApiProviders: string[];
   codexAppServerFallback: boolean;
   newApiTokenDisplay: "auto" | "always" | "hidden";
+  separator: string;
+  showSessionCost: boolean;
+  showSubscriptionUsage: boolean;
+  billing: Record<string, ProviderBilling>;
+};
+
+export type TokenPrices = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type ProviderBilling = {
+  multiplier?: number;
+  usdRates?: Record<string, number>;
+  models?: Record<string, TokenPrices>;
 };
 
 // ── Support status visible in the menu ──────────────────────
@@ -64,6 +77,10 @@ export const DEFAULT_CONFIG: BalanceConfig = {
   disabledSub2ApiProviders: [],
   codexAppServerFallback: true,
   newApiTokenDisplay: "auto",
+  separator: "·",
+  showSessionCost: false,
+  showSubscriptionUsage: false,
+  billing: {},
 };
 
 export const CODEX_PROVIDER_ID = "openai-codex";
@@ -74,12 +91,16 @@ export const JWT_CLAIM_PATH = "https://api.openai.com/auth";
 export const SUB2API_PROBE_CACHE_TTL_MS = 60 * 1000;
 
 // ── Codex-specific types ────────────────────────────────────
-export type CodexUsageReport = {
-  source: "pi-auth" | "codex-app-server";
+type SubscriptionWindows = {
   capturedAt: number;
   planType?: string;
+  accountKey?: string;
   snapshots: NormalizedRateLimitSnapshot[];
 };
+
+export type CodexUsageReport = SubscriptionWindows & { source: "pi-auth" | "codex-app-server" };
+export type KimiUsageReport = SubscriptionWindows & { source: "kimi"; boosterLeft?: number };
+export type SubscriptionReport = CodexUsageReport | KimiUsageReport;
 
 export type NormalizedRateLimitSnapshot = {
   limitId: string;
@@ -93,6 +114,7 @@ export type NormalizedRateLimitWindow = {
   usedPercent: number;
   windowMinutes?: number;
   resetsAt?: number;
+  approximateReset?: boolean;
 };
 
 export type NormalizedCredits = {

@@ -1,5 +1,6 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
+import { join } from "node:path";
 import type { BalanceResult, BalanceConfig, FetchContext } from "./types.js";
 import {
   STATUS_KEY,
@@ -12,18 +13,22 @@ import {
   isProviderEnabled,
   setProviderEnabled,
 } from "./config.js";
-import { normalizeBaseUrl, hasHeader, formatBalance, formatNumber } from "./utils.js";
+import { normalizeBaseUrl, hasHeader, formatBalance, formatNumber, quotaSeparator } from "./utils.js";
 import { registry } from "./providers/registry.js";
 import { openBalanceMenu, buildSupportReport } from "./menu.js";
 import { resetSub2ApiProbeCache } from "./providers/sub2api.js";
 import { t, setLanguage } from "./i18n/index.js";
+import { PriceCatalog } from "./pricing.js";
+import { formatSessionCost, sessionCostUsd } from "./session-cost.js";
+import { SubscriptionTracker } from "./subscription.js";
+import { formatCodexUsageStatusline } from "./providers/codex.js";
+import { formatKimiCodingStatus } from "./providers/moonshot.js";
 
 // ══════════════════════════════════════════════════════════════
 // Import provider modules to trigger auto-registration
 // ══════════════════════════════════════════════════════════════
 import "./providers/apizn.js";
 import "./providers/deepseek.js";
-import "./providers/moonshot.js";
 import "./providers/openrouter.js";
 import "./providers/sub2api.js";
 import "./providers/codex.js";
@@ -55,6 +60,10 @@ export default function (pi: ExtensionAPI) {
   let previousBalance: { amount: number; unit: string } | undefined;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let refreshQueued = false;
+  let renderStatus: (() => void) | undefined;
+  let catalogUpdate: Promise<boolean> | undefined;
+  const catalog = new PriceCatalog(join(getAgentDir(), "pi-balance", "models-dev.json"));
+  const subscription = new SubscriptionTracker(pi);
   // Skip repeated Sub2API misses for models already identified as NewAPI.
   const knownNewApi = new WeakSet<Model<Api>>();
 
@@ -78,12 +87,20 @@ export default function (pi: ExtensionAPI) {
       const model = ctx.model;
 
       abortAndClear();
+      subscription.select(model?.provider, config.showSubscriptionUsage, (kind) => isProviderEnabled(config, kind));
 
       if (!model) {
+        renderStatus = undefined;
         ctx.ui.setStatus(STATUS_KEY, undefined);
         return;
       }
 
+      if (config.showSessionCost && !catalogUpdate) {
+        catalogUpdate = catalog.refresh();
+        void catalogUpdate?.then((changed) => {
+          if (changed && config.showSessionCost) renderStatus?.();
+        }).catch(() => {}).finally(() => { catalogUpdate = undefined; });
+      }
       const controller = new AbortController();
       activeRequest = controller;
 
@@ -91,13 +108,20 @@ export default function (pi: ExtensionAPI) {
         const result = await fetchProviderBalance(ctx, model, config, knownNewApi, controller.signal);
         if (version !== requestVersion || controller.signal.aborted) return;
 
+        const providerName = ctx.modelRegistry.getProviderDisplayName?.(model.provider) || model.provider;
+        let statusText: string | undefined;
+        let unit: string | undefined;
         if (result) {
-          let statusText: string | undefined;
+          unit = result.unit;
           if ("text" in result) {
             statusText = result.text;
+          } else if ("subscription" in result) {
+            const deltas = config.showSubscriptionUsage
+              ? subscription.observe(ctx, model.provider, result.subscription) : undefined;
+            statusText = result.subscription.source === "kimi"
+              ? formatKimiCodingStatus(result.subscription, config.separator, deltas)
+              : formatCodexUsageStatusline(result.subscription, model, config.separator, deltas);
           } else {
-            const providerName =
-              ctx.modelRegistry.getProviderDisplayName?.(model.provider) || model.provider;
             if ("detail" in result) {
               statusText = result.detail ? `${providerName}: ${result.detail}` : undefined;
             } else {
@@ -105,7 +129,7 @@ export default function (pi: ExtensionAPI) {
 
               // Compute delta vs previous balance
               let deltaPart = "";
-              if (showDelta && previousBalance) {
+              if (showDelta && previousBalance?.unit === result.unit) {
                 const delta = result.amount - previousBalance.amount;
                 if (Math.abs(delta) >= 0.001) {
                   const sign = delta > 0 ? "▲" : "▼";
@@ -120,17 +144,28 @@ export default function (pi: ExtensionAPI) {
               statusText = `${providerName}: ${balanceStr}${deltaPart}`;
             }
           }
-          ctx.ui.setStatus(STATUS_KEY, statusText);
-        } else {
-          ctx.ui.setStatus(STATUS_KEY, undefined);
         }
+        renderStatus = () => {
+          const owner = currentCtx;
+          if (!owner) return;
+          const cost = config.showSessionCost
+            ? formatSessionCost(sessionCostUsd(owner, config, catalog), config, model.provider, unit, result?.usdRate)
+            : undefined;
+          owner.ui.setStatus(STATUS_KEY, cost
+            ? statusText ? statusText + quotaSeparator(config) + cost : `${providerName}: ${cost}`
+            : statusText);
+        };
+        renderStatus();
 
         // Update previous balance for next comparison
         if (result && "amount" in result) {
           previousBalance = { amount: result.amount, unit: result.unit };
         }
       } catch {
-        if (version === requestVersion) ctx.ui.setStatus(STATUS_KEY, undefined);
+        if (version === requestVersion) {
+          renderStatus = undefined;
+          ctx.ui.setStatus(STATUS_KEY, undefined);
+        }
       } finally {
         if (version === requestVersion) {
           activeRequest = undefined;
@@ -144,6 +179,7 @@ export default function (pi: ExtensionAPI) {
       // ctx is stale after session replacement/reload — stop
       if (err instanceof Error && err.message.includes("stale after session")) {
         currentCtx = undefined;
+        renderStatus = undefined;
         stopPolling();
         requestVersion++;
         abortAndClear();
@@ -334,6 +370,7 @@ export default function (pi: ExtensionAPI) {
         } else {
           ctx.ui.notify(t("lang_unsupported", { name: langArg }), "error");
         }
+        if (config.showSessionCost) renderStatus?.();
         return;
       }
 
@@ -348,7 +385,9 @@ export default function (pi: ExtensionAPI) {
     stopPolling();
     currentCtx = ctx;
     config = loadConfig(ctx);
+    subscription.restore(ctx);
     previousBalance = undefined;
+    renderStatus = undefined;
     ctx.ui.setStatus(STATUS_KEY, undefined);
     void refreshBalance();
   });
@@ -357,6 +396,7 @@ export default function (pi: ExtensionAPI) {
     currentCtx = ctx;
     config = loadConfig(ctx);
     previousBalance = undefined;
+    renderStatus = undefined;
     ctx.ui.setStatus(STATUS_KEY, undefined);
     void refreshBalance();
   });
@@ -378,6 +418,13 @@ export default function (pi: ExtensionAPI) {
     refreshInBackground();
   });
 
+  // message_end triggers the existing fetch before Pi persists the message.
+  // Repaint on the persisted turn boundary without any additional fetch.
+  pi.on("turn_end", async (_event, ctx) => {
+    currentCtx = ctx;
+    if (config.showSessionCost) renderStatus?.();
+  });
+
   pi.on("agent_end", async (_event, ctx) => {
     currentCtx = ctx;
     stopPolling();
@@ -386,6 +433,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_shutdown", async (_event, ctx) => {
     currentCtx = undefined;
+    renderStatus = undefined;
     stopPolling();
     requestVersion++;
     abortAndClear();

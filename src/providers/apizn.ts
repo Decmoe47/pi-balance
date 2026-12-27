@@ -50,6 +50,13 @@ export function getDisplay(value: unknown): Display | undefined {
     const rate = number(status.usd_exchange_rate);
     if (rate !== undefined && rate > 0) return { unit: "¥", quotaPerUnit, rate };
   }
+  if (status.quota_display_type === "CUSTOM") {
+    const unit = typeof status.custom_currency_symbol === "string" ? status.custom_currency_symbol.trim() : "";
+    const rate = number(status.custom_currency_exchange_rate);
+    if (unit && unit.length <= 12 && !/\p{C}/u.test(unit) && rate !== undefined && rate > 0) {
+      return { unit, quotaPerUnit, rate };
+    }
+  }
   return undefined;
 }
 
@@ -109,7 +116,10 @@ export const apiznProvider: BalanceProvider = {
     if (!display) return undefined;
     const token = payload(tokenResponse);
     const accountBalance = quotaBalance(getRecord(token?.user_quota)?.total_available, display);
-    if (accountBalance) return accountBalance;
+    const fx = context.config.showSessionCost && display.unit !== "tokens " && (display.unit !== "$" || display.rate !== 1)
+      ? { usdRate: display.rate } : {};
+    const detailUnit = context.config.showSessionCost ? { unit: display.unit, ...fx } : {};
+    if (accountBalance) return { ...accountBalance, ...fx };
 
     // Older keys may not expose user_quota. New API's OpenAI-compatible billing
     // endpoints expose the account balance unless token-stat mode is enabled.
@@ -117,14 +127,14 @@ export const apiznProvider: BalanceProvider = {
     if (signal?.aborted) return undefined;
     if (balance) {
       return payload(status)?.display_token_stat_enabled === true
-        ? { detail: `Key ${formatBalance(balance)}` }
-        : balance;
+        ? { detail: `Key ${formatBalance(balance)}`, ...detailUnit }
+        : { ...balance, ...fx };
     }
 
     // Be explicit when only the key's quota, not the account wallet, is known.
-    if (token?.unlimited_quota === true) return { detail: "Key ∞" };
+    if (token?.unlimited_quota === true) return { detail: "Key ∞", ...detailUnit };
     const keyBalance = quotaBalance(token?.total_available, display);
-    return keyBalance ? { detail: `Key ${formatBalance(keyBalance)}` } : undefined;
+    return keyBalance ? { detail: `Key ${formatBalance(keyBalance)}`, ...detailUnit } : undefined;
   },
 
   getSupport(ctx: ExtensionContext, _config: BalanceConfig): ProviderSupport {

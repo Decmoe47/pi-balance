@@ -1,0 +1,93 @@
+import type { AssistantMessage, Model, Api } from "@earendil-works/pi-ai";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { billingFor } from "./config.js";
+import { t } from "./i18n/index.js";
+import { priceNumber, type ModelRates, type PriceCatalog } from "./pricing.js";
+import type { BalanceConfig } from "./types.js";
+import { formatBalance } from "./utils.js";
+
+const buckets = ["input", "output", "cacheRead", "cacheWrite"] as const;
+
+export function estimateMessage(
+  message: AssistantMessage, config: BalanceConfig, catalog: Pick<PriceCatalog, "find">,
+  model?: Model<Api>,
+): number | undefined {
+  const usage = message.usage;
+  const counts = buckets.map((key) => priceNumber(usage?.[key]));
+  if (!usage || counts.some((count) => count === undefined)) return;
+  if (counts.every((count) => count === 0)) {
+    // No usage from a failed/cancelled request. A successful response with no
+    // usage may instead be a relay that doesn't report tokens.
+    return message.stopReason === "error" || message.stopReason === "aborted" ? 0 : undefined;
+  }
+  const billing = billingFor(config, message.provider);
+  const override = billing.models && Object.hasOwn(billing.models, message.model)
+    ? billing.models[message.model] : undefined;
+  const totalInput = usage.input + usage.cacheRead + usage.cacheWrite;
+  const original = override ? undefined : (
+    (message.responseModel && catalog.find(message.provider, message.responseModel)) ||
+    catalog.find(message.provider, message.model)
+  );
+  const pi = model?.cost;
+  const piTier = pi?.tiers?.reduce<typeof pi.tiers[number] | undefined>((best, tier) =>
+    totalInput > tier.inputTokensAbove && (!best || tier.inputTokensAbove > best.inputTokensAbove) ? tier : best, undefined);
+  // Pi uses an all-zero price object for models with no configured pricing.
+  const piRates = buckets.some((key) => (priceNumber(piTier?.[key] ?? pi?.[key]) ?? 0) > 0)
+    ? piTier ?? pi : undefined;
+  const rates: ModelRates | undefined = override ?? original?.tiers?.find((tier) => totalInput > tier.threshold)?.rates ?? original;
+  const ordinary = (key: typeof buckets[number]) => priceNumber(rates?.[key]) ??
+    priceNumber(piRates?.[key]);
+  const recorded = usage.cost;
+  const longWrite = Math.min(priceNumber(usage.cacheWrite1h) ?? 0, usage.cacheWrite);
+  const inputRate = ordinary("input");
+  const longRate = override?.cacheWrite ?? rates?.cacheWrite1h ??
+    (inputRate === undefined ? undefined : inputRate * 2);
+
+  let usd = 0;
+  for (const [i, key] of buckets.entries()) {
+    const count = counts[i]!;
+    if (count === 0) continue;
+    const rate = ordinary(key);
+    const shortCount = key === "cacheWrite" ? count - longWrite : count;
+    const longCount = key === "cacheWrite" ? longWrite : 0;
+    if ((shortCount && rate === undefined) || (longCount && longRate === undefined)) {
+      const prior = priceNumber(recorded?.[key]);
+      if (!prior) return;
+      usd += prior;
+    } else {
+      usd += (shortCount * (rate ?? 0) + longCount * (longRate ?? 0)) / 1_000_000;
+    }
+  }
+  return priceNumber(usd * (billing.multiplier ?? 1));
+}
+
+export function sessionCostUsd(
+  ctx: ExtensionContext, config: BalanceConfig, catalog: Pick<PriceCatalog, "find">,
+): number | undefined {
+  let total = 0;
+  // Read persisted usage, not lifecycle event counts. This includes actual calls
+  // made on other branches of the same session and survives compaction / reload.
+  const seen = new Set<string>();
+  for (const entry of ctx.sessionManager.getEntries()) {
+    if (entry.type !== "message" || entry.message.role !== "assistant" || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    const message = entry.message;
+    const model = ctx.model?.provider === message.provider && ctx.model?.id === message.model
+      ? ctx.model : ctx.modelRegistry.find?.(message.provider, message.model);
+    const amount = estimateMessage(message, config, catalog, model);
+    if (amount === undefined) return;
+    total += amount;
+  }
+  return priceNumber(total);
+}
+
+export function formatSessionCost(
+  usd: number | undefined, config: BalanceConfig, provider: string, unit = "$", relayRate?: number,
+): string {
+  const currency = unit.trim();
+  const key = currency === "$" ? "USD" : currency === "¥" ? "CNY" : currency.toUpperCase();
+  const manual = billingFor(config, provider).usdRates;
+  const rate = relayRate ?? (key === "USD" ? 1 : manual && Object.hasOwn(manual, key) ? manual[key] : undefined);
+  const converted = usd === undefined ? undefined : priceNumber(usd * (rate ?? (usd === 0 ? 1 : NaN)));
+  return `${t("session_cost")} ≈ ${converted === undefined ? t("session_cost_unknown") : formatBalance({ amount: converted, unit })}`;
+}
