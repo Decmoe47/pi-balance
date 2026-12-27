@@ -19,6 +19,7 @@ import { openBalanceMenu, buildSupportReport } from "./menu.js";
 import { resetSub2ApiProbeCache } from "./providers/sub2api.js";
 import { t, setLanguage } from "./i18n/index.js";
 import { PriceCatalog } from "./pricing.js";
+import { ExchangeRates } from "./fx.js";
 import { formatSessionCost, sessionCostUsd } from "./session-cost.js";
 import { SubscriptionTracker } from "./subscription.js";
 import { formatCodexUsageStatusline } from "./providers/codex.js";
@@ -62,7 +63,9 @@ export default function (pi: ExtensionAPI) {
   let refreshQueued = false;
   let renderStatus: (() => void) | undefined;
   let catalogUpdate: Promise<boolean> | undefined;
+  let fxUpdate: Promise<boolean> | undefined;
   const catalog = new PriceCatalog(join(getAgentDir(), "pi-balance", "models-dev.json"));
+  const fx = new ExchangeRates(join(getAgentDir(), "pi-balance", "fx-rates.json"));
   const subscription = new SubscriptionTracker(pi);
   // Skip repeated Sub2API misses for models already identified as NewAPI.
   const knownNewApi = new WeakSet<Model<Api>>();
@@ -100,6 +103,12 @@ export default function (pi: ExtensionAPI) {
         void catalogUpdate?.then((changed) => {
           if (changed && config.showSessionCost) renderStatus?.();
         }).catch(() => {}).finally(() => { catalogUpdate = undefined; });
+      }
+      if (config.showSessionCost && !fxUpdate) {
+        fxUpdate = fx.refresh();
+        void fxUpdate?.then((changed) => {
+          if (changed && config.showSessionCost) renderStatus?.();
+        }).catch(() => {}).finally(() => { fxUpdate = undefined; });
       }
       const controller = new AbortController();
       activeRequest = controller;
@@ -149,7 +158,10 @@ export default function (pi: ExtensionAPI) {
           const owner = currentCtx;
           if (!owner) return;
           const cost = config.showSessionCost
-            ? formatSessionCost(sessionCostUsd(owner, config, catalog), config, model.provider, unit, result?.usdRate)
+            ? formatSessionCost(
+              sessionCostUsd(owner, config, catalog), config, model.provider, unit, result?.usdRate,
+              (currency) => fx.rate(currency),
+            )
             : undefined;
           owner.ui.setStatus(STATUS_KEY, cost
             ? statusText ? statusText + quotaSeparator(config) + cost : `${providerName}: ${cost}`

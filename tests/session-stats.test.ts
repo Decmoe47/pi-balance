@@ -43,7 +43,9 @@ test("original price takes precedence, buckets are disjoint, and provider multip
   assert.equal(formatSessionCost(cost, config, "relay", "¥"), "Session: ¥2.70");
   assert.equal(formatSessionCost(cost, config, "relay", "¥", 7), "Session: ¥3.78");
   assert.equal(formatSessionCost(cost, config, "relay", "¥", undefined), "Session: ¥2.70");
-  assert.equal(formatSessionCost(cost, DEFAULT_CONFIG, "relay", "¥"), "Session: unknown");
+  assert.equal(formatSessionCost(cost, DEFAULT_CONFIG, "relay", "¥"), "Session: $0.54");
+  assert.equal(formatSessionCost(cost, DEFAULT_CONFIG, "relay", "¥", undefined, () => 7.5), "Session: ¥4.05");
+  assert.equal(formatSessionCost(undefined, DEFAULT_CONFIG, "relay", "¥"), "Session: unknown");
 });
 
 test("price override, Pi fallback and unknown prices are distinct, including free overrides", () => {

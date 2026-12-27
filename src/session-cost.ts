@@ -1,6 +1,7 @@
 import type { AssistantMessage, Model, Api } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { billingFor } from "./config.js";
+import { currencyCode } from "./fx.js";
 import { t } from "./i18n/index.js";
 import { priceNumber, type ModelRates, type PriceCatalog } from "./pricing.js";
 import type { BalanceConfig } from "./types.js";
@@ -83,11 +84,19 @@ export function sessionCostUsd(
 
 export function formatSessionCost(
   usd: number | undefined, config: BalanceConfig, provider: string, unit = "$", relayRate?: number,
+  fxRate?: (currency: string) => number | undefined,
 ): string {
-  const currency = unit.trim();
-  const key = currency === "$" ? "USD" : currency === "¥" ? "CNY" : currency.toUpperCase();
+  const key = currencyCode(unit);
+  const amount = priceNumber(usd);
+  if (amount === undefined) return `${t("session_cost")}: ${t("session_cost_unknown")}`;
   const manual = billingFor(config, provider).usdRates;
-  const rate = relayRate ?? (key === "USD" ? 1 : manual && Object.hasOwn(manual, key) ? manual[key] : undefined);
-  const converted = usd === undefined ? undefined : priceNumber(usd * (rate ?? (usd === 0 ? 1 : NaN)));
-  return `${t("session_cost")}: ${converted === undefined ? t("session_cost_unknown") : formatBalance({ amount: converted, unit })}`;
+  const manualRate = manual && Object.hasOwn(manual, key) ? priceNumber(manual[key]) : undefined;
+  const rate = key === "USD" ? 1 : priceNumber(relayRate) ?? manualRate ?? priceNumber(fxRate?.(key));
+  const converted = rate === undefined ? (amount === 0 ? 0 : undefined) : priceNumber(amount * rate);
+  if (converted !== undefined) {
+    return `${t("session_cost")}: ${formatBalance({ amount: converted, unit })}`;
+  }
+  // Prices are USD-based. When the balance currency has no conversion rate,
+  // keep the estimate useful by showing USD instead of reporting it as unknown.
+  return `${t("session_cost")}: ${formatBalance({ amount, unit: "$" })}`;
 }
