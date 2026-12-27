@@ -136,7 +136,7 @@ DeepSeek: ¥49.87
 - **Kimi Code 额度** 按可用时间窗口显示剩余百分比，例如 `Kimi: 5h·56%↺2h30m 7d·80%↺6d`。已启用的加量钱包以人民币显示，保留两位小数。支持识别 `kimi` / `kimi-*` provider 和 `kimi.com` 接口，与 Moonshot 共用 `moonshot` 显示开关。额度接口不可用时，会尝试标准 Moonshot 余额接口。
 - **Provider 显示开关** 会由 `/balance` 菜单保存，并在下一次刷新时生效。
 - **自定义 Sub2Api provider** 会从 pi 模型配置中自动探测，并可在主菜单或 `/balance sub2api` 中逐个开启或关闭。修改模型配置后，可使用 `/balance sub2api rescan` 重新扫描。
-- **NewAPI** 自动复用当前模型的 API Key，分别显示账户余额和令牌剩余额度。站点未公开换算比例时显示原始点数。通过 `/balance → NewAPI → 查询设置` 或 `/balance newapi` 可单独设置查询凭据。先设置 Base URL，再填写 API Key。查询账户余额时可另填系统访问令牌和用户 ID。跨站查询不会携带模型密钥，更改地址会清空原查询凭据。
+- **NewAPI** 自动复用当前模型的 API Key。通过 `/balance → NewAPI → 令牌额度` 可切换 **自动**（默认，只显示独立有限的令牌额度）、**始终显示**（接口报告无限额时显示 `Token Unlimited`）和 **隐藏**（仅在有账户余额时显示余额）。站点未公开换算比例时显示原始点数。通过 `/balance → NewAPI → 查询设置` 或 `/balance newapi` 可单独设置查询凭据。先设置 Base URL，再填写 API Key。查询账户余额时可另填系统访问令牌和用户 ID。跨站查询不会携带模型密钥，更改地址会清空原查询凭据。
 - 查询配置按当前 Provider 和模型服务地址分开，以明文保存在 Pi 用户目录的 `pi-balance/` 下，不写入会话。输入框可能显示明文，请勿在共享屏幕时输入密钥。
 - **OpenAI OAuth** 显示剩余百分比和本地重置时间。`openai` 需要同一账号和工作区的 `/login openai-codex`，通过应用注册匹配后查询共享套餐。`openai-codex` 可在菜单中切换 Codex CLI 回退。
 - Pi TUI 中的菜单会保持打开，展开和切换开关时光标不回到顶部。余额查询及 Sub2Api 探测在后台执行，Esc 可立即关闭菜单并取消扫描。支持状态仅在打开菜单或选择**刷新**时检查，不会每次切换都重查；RPC 客户端保留标准选择框。

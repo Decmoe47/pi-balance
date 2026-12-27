@@ -138,7 +138,7 @@ test("APIZN labels billing as key quota when the site advertises token-stat mode
     [STATUS]: { success: true, data: { ...siteStatus.data, display_token_stat_enabled: true } },
     [SUBSCRIPTION]: { hard_limit_usd: 20 }, [USAGE]: { total_usage: 750 },
   });
-  assert.deepEqual(await apiznProvider.fetchBalance(context()), { text: "APIZN Key: $12.50" });
+  assert.deepEqual(await apiznProvider.fetchBalance(context()), { detail: "Key $12.50" });
 });
 
 test("APIZN billing CNY values are not converted a second time", async (t) => {
@@ -158,7 +158,7 @@ for (const [total, used, expected] of [[0, 0, 0], [10, 1200, -2]] as const) {
 
 test("APIZN labels a key-only quota when account/billing access is unavailable", async (t) => {
   mockResponses(t, { [TOKEN]: token({ total_available: 625_000, unlimited_quota: false }) });
-  assert.deepEqual(await apiznProvider.fetchBalance(context()), { text: "APIZN Key: $1.25" });
+  assert.deepEqual(await apiznProvider.fetchBalance(context()), { detail: "Key $1.25" });
 });
 
 for (const billingAvailable of [true, false]) {
@@ -167,7 +167,7 @@ for (const billingAvailable of [true, false]) {
       [TOKEN]: token({ total_available: 0, unlimited_quota: true }),
       ...(billingAvailable ? { [SUBSCRIPTION]: { hard_limit_usd: 100_000_000 }, [USAGE]: { total_usage: 0 } } : {}),
     });
-    assert.deepEqual(await apiznProvider.fetchBalance(context()), { text: "APIZN Key: ∞" });
+    assert.deepEqual(await apiznProvider.fetchBalance(context()), { detail: "Key ∞" });
   });
 }
 

@@ -132,6 +132,25 @@ test("translated refresh/back actions use stable IDs and refresh actually reload
   assert.equal(h.opens(), 1);
 });
 
+test("TUI cycles all NewAPI token display modes without reopening the menu", async (t) => {
+  const changes: BalanceConfig[] = [];
+  const h = harness(t, async (cfg) => { changes.push(cfg); });
+  setLanguage("zh-CN");
+  const menu = h.start();
+  await setImmediate();
+  h.choose("▶ NewAPI");
+  h.choose("令牌额度: 自动");
+  assert.match(h.selected(), /令牌额度: 始终显示/);
+  h.input("\r");
+  assert.match(h.selected(), /令牌额度: 隐藏/);
+  h.input("\r");
+  assert.match(h.selected(), /令牌额度: 自动/);
+  assert.deepEqual(changes.map((cfg) => cfg.newApiTokenDisplay), ["always", "hidden", "auto"]);
+  assert.equal(h.opens(), 1);
+  h.input("\x1b");
+  await menu;
+});
+
 test("menu keeps lines within narrow widths and preserves focus on resize/invalidation", async (t) => {
   const h = harness(t);
   const menu = h.start();
@@ -164,21 +183,25 @@ test("a failed support check does not hide the rest of the menu", async (t) => {
 
 test("RPC retains the select dialog instead of invoking unsupported custom UI", async (t) => {
   let calls = 0;
+  const changes: BalanceConfig[] = [];
   const ctx = {
     mode: "rpc", modelRegistry: { getAll: () => [], getAvailable: () => [] },
     ui: {
       custom: () => { assert.fail("RPC custom() is unsupported"); },
       select: async (_title: string, options: string[]) => {
         calls++;
-        if (calls === 1) return options.find((label) => label.includes("▶ DeepSeek"));
-        assert.ok(options.some((label) => label.includes("Display - DeepSeek")));
+        if (calls === 1) return options.find((label) => label.includes("▶ NewAPI"));
+        assert.ok(options.some((label) => label.includes("Display - NewAPI")));
+        if (calls === 2) return options.find((label) => label.includes("Token quota: Auto"));
+        assert.ok(options.some((label) => label.includes("Token quota: Always show")));
         return options.find((label) => label === "Back");
       },
       notify: t.mock.fn(),
     },
   } as unknown as ExtensionContext;
-  await openBalanceMenu({} as ExtensionAPI, ctx, DEFAULT_CONFIG, async () => {});
-  assert.equal(calls, 2);
+  await openBalanceMenu({} as ExtensionAPI, ctx, DEFAULT_CONFIG, async (cfg) => { changes.push(cfg); });
+  assert.equal(calls, 3);
+  assert.deepEqual(changes.map((cfg) => cfg.newApiTokenDisplay), ["always"]);
 });
 
 test("dedicated Sub2Api menu also toggles in place without awaiting balance IO", async (t) => {

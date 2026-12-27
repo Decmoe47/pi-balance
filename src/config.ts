@@ -42,6 +42,9 @@ function normalizeConfig(value: unknown): BalanceConfig {
     disabledProviders: [...new Set(disabledProviders)],
     disabledSub2ApiProviders: [...new Set(disabledSub2ApiProviders)],
     codexAppServerFallback: record?.codexAppServerFallback !== false,
+    newApiTokenDisplay: record?.newApiTokenDisplay === "always" || record?.newApiTokenDisplay === "hidden"
+      ? record.newApiTokenDisplay
+      : DEFAULT_CONFIG.newApiTokenDisplay,
   };
 }
 

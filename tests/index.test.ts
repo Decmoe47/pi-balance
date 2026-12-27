@@ -137,8 +137,8 @@ test("formatCodexUsageStatusline formats remaining percentage and credits fallba
       rateLimits: {
         limitId: "codex",
         limitName: "Codex",
-        primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 123 },
-        secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 456 },
+        primary: { usedPercent: 46, windowDurationMins: 300, resetsAt: new Date(2027, 0, 1, 16, 22).getTime() / 1000 },
+        secondary: { usedPercent: 7, windowDurationMins: 10_080, resetsAt: new Date(2027, 0, 3, 11, 22).getTime() / 1000 },
         credits: null,
       },
       rateLimitsByLimitId: null,
@@ -146,7 +146,7 @@ test("formatCodexUsageStatusline formats remaining percentage and credits fallba
     2000,
   );
   assert.ok(usageReport);
-  assert.match(formatCodexUsageStatusline(usageReport), /📊 codex 75% 5h .+\d+:\d+ 60% wk .+\d+:\d+/);
+  assert.equal(formatCodexUsageStatusline(usageReport), "Codex: 5h 54% ↻16:22 · 7d 93% ↻01/03 11:22");
 
   const creditsReport = normalizeAppServerResponse(
     {
@@ -162,7 +162,7 @@ test("formatCodexUsageStatusline formats remaining percentage and credits fallba
     2000,
   );
   assert.ok(creditsReport);
-  assert.equal(formatCodexUsageStatusline(creditsReport), "📊 codex 12.35 credits");
+  assert.equal(formatCodexUsageStatusline(creditsReport), "Codex: 12.35 credits");
 });
 
 test("extractOpenRouterRemaining should compute remaining from total_credits minus total_usage", () => {

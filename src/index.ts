@@ -92,29 +92,33 @@ export default function (pi: ExtensionAPI) {
         if (version !== requestVersion || controller.signal.aborted) return;
 
         if (result) {
-          let statusText: string;
+          let statusText: string | undefined;
           if ("text" in result) {
             statusText = result.text;
           } else {
             const providerName =
-              ctx.modelRegistry.getProviderDisplayName(model.provider) || model.provider;
-            const balanceStr = formatBalance(result);
+              ctx.modelRegistry.getProviderDisplayName?.(model.provider) || model.provider;
+            if ("detail" in result) {
+              statusText = result.detail ? `${providerName}: ${result.detail}` : undefined;
+            } else {
+              const balanceStr = formatBalance(result);
 
-            // Compute delta vs previous balance
-            let deltaPart = "";
-            if (showDelta && previousBalance && !("text" in previousBalance)) {
-              const delta = result.amount - previousBalance.amount;
-              if (Math.abs(delta) >= 0.001) {
-                const sign = delta > 0 ? "▲" : "▼";
-                const color = delta > 0 ? "\u001b[34m" : "\u001b[31m";
-                const reset = "\u001b[39m";
-                const absDelta = formatNumber(Math.abs(delta), "0");
-                const unit = result.unit || "$";
-                deltaPart = ` ${color}${sign}${reset}${unit}${color}${absDelta}${reset}`;
+              // Compute delta vs previous balance
+              let deltaPart = "";
+              if (showDelta && previousBalance) {
+                const delta = result.amount - previousBalance.amount;
+                if (Math.abs(delta) >= 0.001) {
+                  const sign = delta > 0 ? "▲" : "▼";
+                  const color = delta > 0 ? "\u001b[34m" : "\u001b[31m";
+                  const reset = "\u001b[39m";
+                  const absDelta = formatNumber(Math.abs(delta), "0");
+                  const unit = result.unit || "$";
+                  deltaPart = ` ${color}${sign}${reset}${unit}${color}${absDelta}${reset}`;
+                }
               }
-            }
 
-            statusText = `${providerName}: ${balanceStr}${deltaPart}`;
+              statusText = `${providerName}: ${balanceStr}${deltaPart}`;
+            }
           }
           ctx.ui.setStatus(STATUS_KEY, statusText);
         } else {
@@ -122,7 +126,7 @@ export default function (pi: ExtensionAPI) {
         }
 
         // Update previous balance for next comparison
-        if (result && !("text" in result)) {
+        if (result && "amount" in result) {
           previousBalance = { amount: result.amount, unit: result.unit };
         }
       } catch {

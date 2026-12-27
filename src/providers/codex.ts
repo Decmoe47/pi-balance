@@ -16,7 +16,6 @@ import {
   CODEX_PROVIDER_ID,
   CODEX_USAGE_URL,
   CODEX_APP_SERVER_TIMEOUT_MS,
-  CODEX_STATUS_PREFIX,
   MAX_ERROR_BODY_CHARS,
   JWT_CLAIM_PATH,
 } from "../types.js";
@@ -278,23 +277,29 @@ export function formatCodexUsageStatusline(
   model?: Pick<Model<Api>, "id" | "name" | "provider">,
 ): string {
   const snapshot = selectCodexSnapshot(report, model);
-  if (!snapshot) return `${CODEX_STATUS_PREFIX} unavailable`;
+  const name = model?.provider === "openai" ? "OpenAI" : "Codex";
+  if (!snapshot) return `${name}: unavailable`;
 
-  const prefix = model?.provider === "openai" ? "📊 OpenAI" : CODEX_STATUS_PREFIX;
-  const parts = [`${prefix}${formatCodexStatuslineSuffix(snapshot)}`];
-  for (const [window, fallback] of [[snapshot.primary, "5h"], [snapshot.secondary, "wk"]] as const) {
+  const parts: string[] = [];
+  for (const [window, fallbackMinutes] of [[snapshot.primary, 300], [snapshot.secondary, 10080]] as const) {
     if (!window) continue;
-    const minutes = window.windowMinutes;
-    const label = !minutes ? fallback : minutes === 10080 ? "wk" :
+    const minutes = window.windowMinutes || fallbackMinutes;
+    const label = minutes % 1440 === 0 ? minutes / 1440 + "d" :
       minutes % 60 === 0 ? minutes / 60 + "h" : minutes + "m";
-    const reset = window.resetsAt && new Date(window.resetsAt * 1000);
-    const time = reset && Number.isFinite(reset.getTime()) ? reset.toLocaleString(undefined, {
-      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }) : undefined;
-    parts.push(formatRemainingPercent(window) + " " + label + (time ? " " + t("quota_reset") + " " + time : ""));
+    const reset = formatResetTime(window.resetsAt, minutes >= 1440);
+    parts.push(`${label} ${formatRemainingPercent(window)}${reset ? ` ↻${reset}` : ""}`);
   }
-  if (parts.length === 1 && snapshot.credits) parts.push(formatCredits(snapshot.credits));
-  return parts.join(" ");
+  if (!parts.length && snapshot.credits) parts.push(formatCredits(snapshot.credits));
+  return `${name}${formatCodexStatuslineSuffix(snapshot)}: ${parts.join(" · ") || "unavailable"}`;
+}
+
+function formatResetTime(resetsAt: number | undefined, includeDate: boolean): string | undefined {
+  if (resetsAt === undefined) return;
+  const reset = new Date(resetsAt * 1000);
+  if (!Number.isFinite(reset.getTime())) return;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const time = `${pad(reset.getHours())}:${pad(reset.getMinutes())}`;
+  return includeDate ? `${pad(reset.getMonth() + 1)}/${pad(reset.getDate())} ${time}` : time;
 }
 
 export function selectCodexSnapshot(
@@ -599,7 +604,7 @@ export const codexProvider: BalanceProvider = {
     if (!this.shouldTry(context.model, context.baseUrl)) return;
     if (context.model.provider === "openai") {
       const headers = await companionHeaders(context, signal);
-      if (!headers) return { text: t("codex_login") };
+      if (!headers) return { text: `OpenAI: ${t("codex_login")}` };
       const usage = await queryCodexUsageViaPiAuth(headers, signal);
       if (usage) return { text: formatCodexUsageStatusline(usage, context.model) };
       return;

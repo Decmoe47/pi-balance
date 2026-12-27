@@ -3,6 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 // ── Balance result ───────────────────────────────────────────
 export type BalanceResult =
   | { amount: number; unit: string }
+  | { detail: string | undefined } // Body prefixed with the current provider name; undefined hides the status.
   | { text: string };
 
 // ── Fetch context passed to every provider ───────────────────
@@ -41,6 +42,7 @@ export type BalanceConfig = {
   disabledProviders: ProviderKey[];
   disabledSub2ApiProviders: string[];
   codexAppServerFallback: boolean;
+  newApiTokenDisplay: "auto" | "always" | "hidden";
 };
 
 // ── Support status visible in the menu ──────────────────────
@@ -61,12 +63,12 @@ export const DEFAULT_CONFIG: BalanceConfig = {
   disabledProviders: [],
   disabledSub2ApiProviders: [],
   codexAppServerFallback: true,
+  newApiTokenDisplay: "auto",
 };
 
 export const CODEX_PROVIDER_ID = "openai-codex";
 export const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 export const CODEX_APP_SERVER_TIMEOUT_MS = 15000;
-export const CODEX_STATUS_PREFIX = "📊 codex";
 export const MAX_ERROR_BODY_CHARS = 600;
 export const JWT_CLAIM_PATH = "https://api.openai.com/auth";
 export const SUB2API_PROBE_CACHE_TTL_MS = 60 * 1000;

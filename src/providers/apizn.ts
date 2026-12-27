@@ -53,7 +53,7 @@ export function getDisplay(value: unknown): Display | undefined {
   return undefined;
 }
 
-export function quotaBalance(quota: unknown, display: Display): BalanceResult | undefined {
+export function quotaBalance(quota: unknown, display: Display): { amount: number; unit: string } | undefined {
   const amount = number(quota);
   if (amount === undefined) return undefined;
   const converted = amount / display.quotaPerUnit * display.rate;
@@ -117,14 +117,14 @@ export const apiznProvider: BalanceProvider = {
     if (signal?.aborted) return undefined;
     if (balance) {
       return payload(status)?.display_token_stat_enabled === true
-        ? { text: `APIZN Key: ${formatBalance(balance)}` }
+        ? { detail: `Key ${formatBalance(balance)}` }
         : balance;
     }
 
     // Be explicit when only the key's quota, not the account wallet, is known.
-    if (token?.unlimited_quota === true) return { text: "APIZN Key: ∞" };
+    if (token?.unlimited_quota === true) return { detail: "Key ∞" };
     const keyBalance = quotaBalance(token?.total_available, display);
-    return keyBalance ? { text: `APIZN Key: ${formatBalance(keyBalance)}` } : undefined;
+    return keyBalance ? { detail: `Key ${formatBalance(keyBalance)}` } : undefined;
   },
 
   getSupport(ctx: ExtensionContext, _config: BalanceConfig): ProviderSupport {

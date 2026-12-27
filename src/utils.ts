@@ -1,4 +1,3 @@
-import type { BalanceResult } from "./types.js";
 import {
   MAX_ERROR_BODY_CHARS,
   REQUEST_TIMEOUT_MS,
@@ -74,9 +73,7 @@ export function currencyToUnit(currency: string | undefined): string | undefined
   }
 }
 
-export function formatBalance(result: BalanceResult): string {
-  if ("text" in result) return result.text;
-
+export function formatBalance(result: { amount: number; unit: string }): string {
   const amount = result.amount.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,

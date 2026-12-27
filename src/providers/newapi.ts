@@ -78,7 +78,19 @@ export const newApiProvider: BalanceProvider = {
   getSupport(ctx) {
     return { provider: this.definition, configured: !!ctx.model, enabled: true, details: [t("newapi_settings")] };
   },
-  async fetchBalance({ baseUrl, headers, newApi = {} }, signal) {
+  getExtraMenuActions() {
+    const modes = ["auto", "always", "hidden"] as const;
+    return [{
+      id: "token-display",
+      getLabel: ({ newApiTokenDisplay }) =>
+        `  ${t("newapi_token_display")}: ${t(`newapi_token_${newApiTokenDisplay}`)}`,
+      onToggle: (config) => ({
+        ...config,
+        newApiTokenDisplay: modes[(modes.indexOf(config.newApiTokenDisplay) + 1) % modes.length],
+      }),
+    }];
+  },
+  async fetchBalance({ baseUrl, headers, config, newApi = {} }, signal) {
     const target = newApi.baseUrl ?? baseUrl;
     if (newApi.baseUrl && !validUrl(target)) return;
     const root = getRoot(target);
@@ -107,12 +119,19 @@ export const newApiProvider: BalanceProvider = {
         (display.unit === "$" || display.unit === "¥")) {
       account = await billingBalance(root, { Authorization: bearer }, display.unit, true, signal);
     }
-    const remaining = quotaBalance(token?.total_available ?? token?.remain_quota, display);
+    const unlimited = token?.unlimited_quota === true;
+    const remaining = unlimited ? undefined : quotaBalance(token?.total_available ?? token?.remain_quota, display);
+    if (!account && !remaining && !unlimited) return;
+
     const parts = [];
-    if (account) parts.push(t("newapi_account") + " " + formatBalance(account));
-    if (token?.unlimited_quota === true) parts.push(t("newapi_token") + " " + t("newapi_unlimited"));
-    else if (remaining) parts.push(t("newapi_token") + " " + formatBalance(remaining));
-    if (parts.length) return { text: "NewAPI · " + parts.join(" · ") };
+    if (account) parts.push(formatBalance(account));
+    if (config.newApiTokenDisplay !== "hidden" && remaining) {
+      parts.push("Token " + formatBalance(remaining));
+    } else if (config.newApiTokenDisplay === "always" && unlimited) {
+      parts.push("Token Unlimited");
+    }
+    // A recognized NewAPI response may have no visible quota in this mode.
+    return { detail: parts.length ? parts.join(" · ") : undefined };
   },
 };
 

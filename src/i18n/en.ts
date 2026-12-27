@@ -3,14 +3,14 @@
  */
 const en: Record<string, string> = {
   newapi_settings: "Query settings",
-  newapi_account: "Account",
-  newapi_token: "Token",
-  newapi_unlimited: "Unlimited",
+  newapi_token_display: "Token quota",
+  newapi_token_auto: "Auto",
+  newapi_token_always: "Always show",
+  newapi_token_hidden: "Hidden",
   newapi_access: "System access token",
   newapi_user: "User ID",
   newapi_clear: "Clear overrides",
   newapi_invalid: "Invalid value",
-  quota_reset: "Reset",
   codex_login: "Sign in to openai-codex with the same account and workspace",
   // ── Notifications ──
   balance_refreshed: "Balance status refreshed",
