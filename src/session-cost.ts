@@ -1,6 +1,7 @@
 import type { AssistantMessage, Model, Api } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { billingFor } from "./config.js";
+import { deepseekPeakMultiplier, isDirectDeepSeek } from "./deepseek-pricing.js";
 import { currencyCode } from "./fx.js";
 import { t } from "./i18n/index.js";
 import { priceNumber, type ModelRates, type PriceCatalog } from "./pricing.js";
@@ -43,6 +44,10 @@ export function estimateMessage(
   const inputRate = ordinary("input");
   const longRate = override?.cacheWrite ?? rates?.cacheWrite1h ??
     (inputRate === undefined ? undefined : inputRate * 2);
+  // Manual overrides are exact prices; automatic peak pricing only applies to
+  // direct DeepSeek calls whose catalog/Pi prices use the off-peak base rate.
+  const peak = !override && isDirectDeepSeek(message.provider, model)
+    ? deepseekPeakMultiplier(message.timestamp) : 1;
 
   let usd = 0;
   for (const [i, key] of buckets.entries()) {
@@ -54,9 +59,9 @@ export function estimateMessage(
     if ((shortCount && rate === undefined) || (longCount && longRate === undefined)) {
       const prior = priceNumber(recorded?.[key]);
       if (!prior) return;
-      usd += prior;
+      usd += prior * peak;
     } else {
-      usd += (shortCount * (rate ?? 0) + longCount * (longRate ?? 0)) / 1_000_000;
+      usd += (shortCount * (rate ?? 0) + longCount * (longRate ?? 0)) * peak / 1_000_000;
     }
   }
   return priceNumber(usd * (billing.multiplier ?? 1));
